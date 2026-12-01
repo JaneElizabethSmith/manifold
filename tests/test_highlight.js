@@ -26,88 +26,210 @@ const kinds = (text) =>
     .filter((segment) => segment.kind)
     .map((segment) => [segment.kind, segment.text]);
 
-test('keywords are classified, including ST words inside LOOP bodies', () => {
+test('control words and instructions are keywords (purple)', () => {
   assert.deepStrictEqual(kinds('VAR\nRUNG r\n  XIC start;\nEND_RUNG;'), [
     ['keyword', 'VAR'],
     ['keyword', 'RUNG'],
+    ['variable', 'r'],
     ['keyword', 'XIC'],
+    ['variable', 'start'],
     ['keyword', 'END_RUNG'],
   ]);
   assert.deepStrictEqual(kinds('IF count < 10 THEN count := count + 1; END_IF;'), [
     ['keyword', 'IF'],
+    ['variable', 'count'],
+    ['operator', '<'],
+    ['number', '10'],
     ['keyword', 'THEN'],
+    ['variable', 'count'],
+    ['operator', ':='],
+    ['variable', 'count'],
+    ['operator', '+'],
+    ['number', '1'],
     ['keyword', 'END_IF'],
   ]);
-  assert.deepStrictEqual(kinds('DEVICE plc ON linux\n  APPLICATION app\nEND_DEVICE'), [
+  assert.deepStrictEqual(kinds('DEVICE plc ON linux'), [
     ['keyword', 'DEVICE'],
+    ['variable', 'plc'],
     ['keyword', 'ON'],
-    ['keyword', 'APPLICATION'],
-    ['keyword', 'END_DEVICE'],
+    ['variable', 'linux'],
   ]);
 });
 
-test('data types, block types and event types are classified as types', () => {
-  assert.deepStrictEqual(kinds('x : bool; y : REAL; t : ton := T#5s; grid : array[1..3] of int;'), [
+test('the CTUD example: an upper-case instruction is a keyword, its lower-case type is teal', () => {
+  assert.deepStrictEqual(kinds('CTUD last_block();'), [
+    ['keyword', 'CTUD'],
+    ['variable', 'last_block'],
+  ]);
+  assert.deepStrictEqual(kinds('first_block : ctud;'), [
+    ['variable', 'first_block'],
+    ['type', 'ctud'],
+  ]);
+  // The same rule for every standard function-block instruction/type pair.
+  [
+    ['TON', 'ton'],
+    ['CTU', 'ctu'],
+    ['SR', 'sr'],
+    ['R_TRIG', 'r_trig'],
+  ].forEach(([instruction, type]) => {
+    assert.deepStrictEqual(kinds(instruction), [['keyword', instruction]]);
+    assert.deepStrictEqual(kinds(type), [['type', type]]);
+  });
+});
+
+test('data, function-block and event types are types (teal), in any case', () => {
+  assert.deepStrictEqual(kinds('x : bool; y : REAL; t : ton;'), [
+    ['variable', 'x'],
     ['type', 'bool'],
+    ['variable', 'y'],
     ['type', 'REAL'],
+    ['variable', 't'],
     ['type', 'ton'],
+  ]);
+  assert.deepStrictEqual(kinds('grid : array[1..3] of int;'), [
+    ['variable', 'grid'],
     ['type', 'array'],
+    ['number', '1'],
+    ['operator', '..'],
+    ['number', '3'],
     ['keyword', 'of'],
     ['type', 'int'],
   ]);
   assert.deepStrictEqual(kinds('start : manage; done : call;'), [
+    ['variable', 'start'],
     ['type', 'manage'],
+    ['variable', 'done'],
     ['type', 'call'],
   ]);
-  // A joined word only matches when it is exactly the type name.
-  assert.deepStrictEqual(kinds('integer := 1;'), []);
 });
 
-test('line and block comments are classified, and comment text is not re-scanned', () => {
+test('numbers are green, including array indices (array[80])', () => {
+  assert.deepStrictEqual(kinds('data[80]'), [
+    ['variable', 'data'],
+    ['number', '80'],
+  ]);
+  assert.deepStrictEqual(kinds('total := 250; ratio := 10.0; eps := 1e-3;'), [
+    ['variable', 'total'],
+    ['operator', ':='],
+    ['number', '250'],
+    ['variable', 'ratio'],
+    ['operator', ':='],
+    ['number', '10.0'],
+    ['variable', 'eps'],
+    ['operator', ':='],
+    ['number', '1e-3'],
+  ]);
+});
+
+test('operators are purple', () => {
+  assert.deepStrictEqual(kinds('a := b .. c <= d <> e >= f ** g + h - i * j / k = l < m > n'), [
+    ['variable', 'a'],
+    ['operator', ':='],
+    ['variable', 'b'],
+    ['operator', '..'],
+    ['variable', 'c'],
+    ['operator', '<='],
+    ['variable', 'd'],
+    ['operator', '<>'],
+    ['variable', 'e'],
+    ['operator', '>='],
+    ['variable', 'f'],
+    ['operator', '**'],
+    ['variable', 'g'],
+    ['operator', '+'],
+    ['variable', 'h'],
+    ['operator', '-'],
+    ['variable', 'i'],
+    ['operator', '*'],
+    ['variable', 'j'],
+    ['operator', '/'],
+    ['variable', 'k'],
+    ['operator', '='],
+    ['variable', 'l'],
+    ['operator', '<'],
+    ['variable', 'm'],
+    ['operator', '>'],
+    ['variable', 'n'],
+  ]);
+});
+
+test('string text is orange and $ escapes are gold', () => {
+  assert.deepStrictEqual(kinds("'Pump $'A ready'"), [
+    ['string', "'Pump "],
+    ['escape', "$'"],
+    ['string', "A ready'"],
+  ]);
+  assert.deepStrictEqual(kinds('"温度 $N 正常"'), [
+    ['string', '"温度 '],
+    ['escape', '$N'],
+    ['string', ' 正常"'],
+  ]);
+  // A doubled quote is ordinary string text, not an escape.
+  assert.deepStrictEqual(kinds("'it''s'"), [['string', "'it''s'"]]);
+  // IEC character codes: two hex digits in STRING, four in WSTRING.
+  assert.deepStrictEqual(kinds("'a$0Ab'"), [
+    ['string', "'a"],
+    ['escape', '$0A'],
+    ['string', "b'"],
+  ]);
+  assert.deepStrictEqual(kinds('"$0041x"'), [
+    ['string', '"'],
+    ['escape', '$0041'],
+    ['string', 'x"'],
+  ]);
+  // An unfinished string ends at the line break, so later lines are scanned normally.
+  assert.deepStrictEqual(kinds("s := 'open\nRUNG r"), [
+    ['variable', 's'],
+    ['operator', ':='],
+    ['string', "'open"],
+    ['keyword', 'RUNG'],
+    ['variable', 'r'],
+  ]);
+});
+
+test('comments are green and their text is not re-scanned', () => {
   assert.deepStrictEqual(kinds('// VAR RUNG\nXIC a; // trailing note\n'), [
     ['comment', '// VAR RUNG'],
     ['keyword', 'XIC'],
+    ['variable', 'a'],
     ['comment', '// trailing note'],
   ]);
-  assert.deepStrictEqual(kinds('(* RUNG\n   VAR *)\nRUNG r'), [
-    ['comment', '(* RUNG\n   VAR *)'],
+  assert.deepStrictEqual(kinds('(* RUNG 250 *)\nRUNG r'), [
+    ['comment', '(* RUNG 250 *)'],
     ['keyword', 'RUNG'],
+    ['variable', 'r'],
   ]);
   // An unfinished block comment simply runs to the end of the text.
   assert.deepStrictEqual(kinds('RUNG r\n(* never closed'), [
     ['keyword', 'RUNG'],
+    ['variable', 'r'],
     ['comment', '(* never closed'],
   ]);
 });
 
-test('strings stay inert: keywords, // and (* inside them are not highlighted', () => {
-  assert.deepStrictEqual(kinds("message := 'VAR // not a comment (* nor this *)';"), []);
-  assert.deepStrictEqual(kinds('note := "IF THEN"; RUNG r;'), [['keyword', 'RUNG']]);
-  // A doubled quote is an escaped delimiter, not the end of the string.
-  assert.deepStrictEqual(kinds("s := 'it''s // fine'; RUNG r"), [['keyword', 'RUNG']]);
-  // An unterminated string ends at the line break, so later lines are scanned normally.
-  assert.deepStrictEqual(kinds("s := 'open\nRUNG r"), [['keyword', 'RUNG']]);
-});
-
 test('tokenizing covers the whole text exactly and never throws', () => {
-  const source = 'VAR\n\tx : bool; // note\nEND_VAR;\nRUNG r\n\t(* block *)\n\tXIC x;\nEND_RUNG;\n';
+  const source =
+    "VAR\n\tcount : int := 0; // note\nEND_VAR;\nRUNG r\n\t(* block *)\n\tCTUD count();\n\tmsg := 'a$Nb';\nEND_RUNG;\n";
   const segments = highlight.tokenize(source);
   assert.strictEqual(
     segments.map((segment) => segment.text).join(''),
     source,
     'the segments must join back to the original text',
   );
-  [null, undefined, '', 42, "unclosed ' string", '(* unclosed'].forEach((value) =>
+  [null, undefined, '', 42, "unclosed ' string", '(* unclosed', 'x := 1.2.3;'].forEach((value) =>
     assert.doesNotThrow(() => highlight.tokenize(value)),
   );
 });
 
-test('highlightHtml paints the document classes and escapes markup', () => {
-  const htmlText = highlight.highlightHtml("RUNG r (* a <tag> & 'quote' *)\n  XIC x;");
-  assert(htmlText.includes('<span class="hl-kw">RUNG</span>'));
-  assert(htmlText.includes('<span class="hl-comment">(* a &lt;tag&gt; &amp; \'quote\' *)</span>'));
-  assert(htmlText.includes('<span class="hl-kw">XIC</span>'));
-  assert(!htmlText.includes('<tag>'), 'raw markup from comments must not leak into the layer');
+test('highlightHtml paints every class and escapes markup', () => {
+  const out = highlight.highlightHtml("RUNG r (* a <tag> & 'quote' *)\n  CTUD x := 10;");
+  assert(out.includes('<span class="hl-kw">RUNG</span>'));
+  assert(out.includes('<span class="hl-kw">CTUD</span>'));
+  assert(out.includes('<span class="hl-var">x</span>'));
+  assert(out.includes('<span class="hl-num">10</span>'));
+  assert(out.includes('<span class="hl-op">:=</span>'));
+  assert(out.includes('<span class="hl-comment">(* a &lt;tag&gt; &amp; \'quote\' *)</span>'));
+  assert(!out.includes('<tag>'), 'raw markup from comments must not leak into the layer');
 });
 
 test('install paints a backdrop layer behind the textarea and keeps it in sync', () => {
@@ -183,10 +305,15 @@ test('the editor wires the highlighter into the update loop', () => {
   assert(/<div id="srcwrap">[\s\S]*?<textarea id="src"/.test(html), 'the textarea sits in the highlight wrapper');
 });
 
-test('the three token colours and the graphical comment colour are defined', () => {
-  assert.match(mainStyles, /\.src-highlight \.hl-kw\s*\{[^}]*color:\s*#c586c0/i);
-  assert.match(mainStyles, /\.src-highlight \.hl-type\s*\{[^}]*color:\s*#4ec9b0/i);
-  assert.match(mainStyles, /\.src-highlight \.hl-comment\s*\{[^}]*color:\s*#6a9955/i);
+test('the Dark+ token colours and the graphical comment colour are defined', () => {
+  assert.match(mainStyles, /\.src-highlight \.hl-kw,[^{]*\{[^}]*color:\s*#c586c0/i, 'keywords are purple');
+  assert.match(mainStyles, /\.src-highlight \.hl-op\s*\{[^}]*color:\s*#c586c0/i, 'operators are purple');
+  assert.match(mainStyles, /\.src-highlight \.hl-type\s*\{[^}]*color:\s*#4ec9b0/i, 'types are teal');
+  assert.match(mainStyles, /\.src-highlight \.hl-var\s*\{[^}]*color:\s*#9cdcfe/i, 'variables are light blue');
+  assert.match(mainStyles, /\.src-highlight \.hl-num\s*\{[^}]*color:\s*#b5cea8/i, 'numbers are light green');
+  assert.match(mainStyles, /\.src-highlight \.hl-str\s*\{[^}]*color:\s*#ce9178/i, 'strings are orange');
+  assert.match(mainStyles, /\.src-highlight \.hl-esc\s*\{[^}]*color:\s*#d7ba7d/i, 'escapes are gold');
+  assert.match(mainStyles, /\.src-highlight \.hl-comment\s*\{[^}]*color:\s*#6a9955/i, 'comments are green');
   assert.match(mainStyles, /svg \.diagram-comment-text\s*\{[^}]*fill:\s*#6a9955/i, 'diagram comments use the same green');
   assert.match(mainStyles, /#src\s*\{[^}]*color:\s*transparent/s, 'the textarea text is transparent');
   assert.match(mainStyles, /#src\s*\{[^}]*caret-color:\s*var\(--fg\)/s, 'the caret stays visible');

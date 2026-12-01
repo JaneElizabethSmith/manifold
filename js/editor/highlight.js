@@ -6,10 +6,25 @@
  * textarea's own text transparent and keeps its caret). The layer is rebuilt on every
  * edit and scrolls with the textarea, so both always show the same characters.
  *
- * Three token classes are painted: keywords (purple), types (teal) and comments (green).
- * Everything else keeps the normal text colour. Tokenizing is deliberately tolerant: it
- * runs on every intermediate state while a person is typing, so it never throws and just
- * treats unfinished strings or block comments as running to the end of their line or text.
+ * The colours follow the VS Code Dark+ palette, matched to the scopes a typical IEC
+ * grammar assigns:
+ *
+ *   keyword   #c586c0  control words and instructions (VAR, RUNG, XIC, CTUD, IF, ...)
+ *   operator  #c586c0  :=, =>, .., <>, >=, <=, **, +, -, *, /, =, <, >
+ *   type      #4ec9b0  data, function-block and event types (bool, time, ctud, manage, ...)
+ *   variable  #9cdcfe  every other name (variables, instances, pins, steps, ...)
+ *   number    #b5cea8  250, 1, 10.0, and the index in array[80]
+ *   string    #ce9178  ordinary string text, including its quotes
+ *   escape    #d7ba7d  $ escapes inside a string ($N, $', $0A)
+ *   comment   #6a9955  //... and (* ... *), also used by the graphical editors
+ *
+ * The language is case-sensitive for the standard function blocks: the instruction is upper
+ * case (CTUD last_block()) and its type lower case (first_block : ctud). Other keywords and
+ * types match in any case, so `of`, `if` or `BOOL` are recognised however they are written.
+ *
+ * Tokenizing is deliberately tolerant: it runs on every intermediate state while a person
+ * is typing, so it never throws and just treats unfinished strings or block comments as
+ * running to the end of their line or text.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -17,7 +32,8 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  // Structural words, instructions and the ST control words (inside raw LOOP bodies).
+  // Control words and instructions. Matched in any case, so a word may be written in the
+  // canonical upper-case spelling or, for ST, in lower case.
   const KEYWORDS = [
     // declarations and program structure
     'VAR', 'VAR_INPUT', 'VAR_OUTPUT', 'VAR_IN_OUT', 'VAR_GLOBAL', 'VAR_EXTERNAL', 'VAR_CONST',
@@ -46,7 +62,15 @@
     'SYSTEM', 'END_SYSTEM', 'WITH',
   ];
 
-  // Elementary data types, array types and the standard function-block types.
+  // Standard function-block names double as instructions and types. The instruction is
+  // written in upper case (CTUD last_block()), its type in lower case (first_block : ctud),
+  // so these match exactly rather than in any case.
+  const FUNCTION_BLOCKS = [
+    'TON', 'TOF', 'TP', 'RTO', 'TONR', 'TOFR', 'RTOR',
+    'CTU', 'CTD', 'CTUD', 'R_TRIG', 'F_TRIG', 'SR', 'RS',
+  ];
+
+  // Data types, function-block types and event types, matched in any case.
   const TYPES = [
     'BOOL', 'SINT', 'INT', 'DINT', 'LINT', 'USINT', 'UINT', 'UDINT', 'ULINT',
     'BYTE', 'WORD', 'DWORD', 'LWORD', 'REAL', 'LREAL', 'TIME', 'STRING', 'WSTRING', 'ARRAY',
@@ -57,29 +81,46 @@
   // IEC 61499 event types are written in lower case, so they match exactly.
   const EVENT_TYPES = ['manage', 'call', 'respond'];
 
+  const MULTI_OPERATORS = [':=', '=>', '..', '<>', '>=', '<=', '**'];
+  const SINGLE_OPERATORS = '+-*/=<>';
+
   const KEYWORD_SET = new Set(KEYWORDS);
+  const FUNCTION_BLOCK_SET = new Set(FUNCTION_BLOCKS);
   const TYPE_SET = new Set(TYPES);
   const EVENT_TYPE_SET = new Set(EVENT_TYPES);
 
-  /** The token class of an identifier, or null when it is ordinary text. */
+  /** The token class of an identifier: a keyword, a type, or an ordinary name. */
   function classify(word) {
+    if (FUNCTION_BLOCK_SET.has(word)) return 'keyword';
     if (KEYWORD_SET.has(word.toUpperCase())) return 'keyword';
     if (TYPE_SET.has(word.toUpperCase())) return 'type';
     if (EVENT_TYPE_SET.has(word)) return 'type';
-    return null;
+    return 'variable';
   }
 
   const isDigit = (ch) => ch >= '0' && ch <= '9';
+  const isHex = (ch) =>
+    isDigit(ch) || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
   const isIdentStart = (ch) =>
     (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_';
   const isIdentPart = (ch) => isIdentStart(ch) || isDigit(ch);
 
-  const CLASS_OF = { keyword: 'hl-kw', type: 'hl-type', comment: 'hl-comment' };
+  const CLASS_OF = {
+    keyword: 'hl-kw',
+    operator: 'hl-op',
+    type: 'hl-type',
+    variable: 'hl-var',
+    number: 'hl-num',
+    string: 'hl-str',
+    escape: 'hl-esc',
+    comment: 'hl-comment',
+  };
   const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
   /**
    * Splits `text` into segments that together cover it exactly, each with a `kind` of
-   * 'keyword', 'type', 'comment' or null (ordinary text).
+   * 'keyword', 'operator', 'type', 'variable', 'number', 'string', 'escape', 'comment'
+   * or null (whitespace and punctuation).
    */
   function tokenize(text) {
     const value = String(text == null ? '' : text);
@@ -120,38 +161,45 @@
         continue;
       }
 
-      // String literal: skipped so keywords and comment starters inside it stay inert.
-      // Doubled quotes and $-escapes are skipped; an unfinished string ends the line.
+      // String literal: its text is one colour, each $ escape another. Doubled quotes stay
+      // string text; an unfinished string ends its line.
       if (ch === "'" || ch === '"') {
+        const quote = ch;
         let j = i + 1;
-        let closed = false;
+        let start = i;
         while (j < n) {
           const q = value[j];
           if (q === '\n') break;
           if (q === '$') {
-            // A $-escape hides the next character; a trailing $ ends the line.
-            if (value[j + 1] === undefined || value[j + 1] === '\n') break;
-            j += 2;
+            if (j > start) push('string', value.slice(start, j));
+            let length = 1;
+            const next = value[j + 1];
+            if (next !== undefined && next !== '\n') {
+              if (isHex(next)) {
+                // IEC character codes: two hex digits in STRING, four in WSTRING.
+                const width = quote === "'" ? 2 : 4;
+                let digits = 0;
+                while (digits < width && isHex(value[j + 1 + digits])) digits++;
+                length = 1 + digits;
+              } else length = 2;
+            }
+            push('escape', value.slice(j, j + length));
+            j += length;
+            start = j;
             continue;
           }
-          if (q === ch) {
-            if (value[j + 1] === ch) {
+          if (q === quote) {
+            if (value[j + 1] === quote) {
               j += 2;
               continue;
             }
             j++;
-            closed = true;
             break;
           }
           j++;
         }
-        let end = j;
-        if (!closed) {
-          const newline = value.indexOf('\n', i);
-          end = newline < 0 ? n : newline;
-        }
-        plain += value.slice(i, end);
-        i = end;
+        if (j > start) push('string', value.slice(start, j));
+        i = j;
         continue;
       }
 
@@ -159,10 +207,40 @@
         let j = i + 1;
         while (j < n && isIdentPart(value[j])) j++;
         const word = value.slice(i, j);
-        const kind = classify(word);
-        if (kind) push(kind, word);
-        else plain += word;
+        push(classify(word), word);
         i = j;
+        continue;
+      }
+
+      if (isDigit(ch)) {
+        let j = i + 1;
+        while (j < n && isDigit(value[j])) j++;
+        if (value[j] === '.' && isDigit(value[j + 1])) {
+          j++;
+          while (j < n && isDigit(value[j])) j++;
+        }
+        if (value[j] === 'e' || value[j] === 'E') {
+          let k = j + 1;
+          if (value[k] === '+' || value[k] === '-') k++;
+          if (isDigit(value[k])) {
+            j = k + 1;
+            while (j < n && isDigit(value[j])) j++;
+          }
+        }
+        push('number', value.slice(i, j));
+        i = j;
+        continue;
+      }
+
+      const two = value.slice(i, i + 2);
+      if (MULTI_OPERATORS.indexOf(two) >= 0) {
+        push('operator', two);
+        i += 2;
+        continue;
+      }
+      if (SINGLE_OPERATORS.indexOf(ch) >= 0) {
+        push('operator', ch);
+        i++;
         continue;
       }
 
@@ -225,5 +303,5 @@
     return api;
   }
 
-  return { install, tokenize, highlightHtml, KEYWORDS, TYPES, EVENT_TYPES };
+  return { install, tokenize, highlightHtml, KEYWORDS, FUNCTION_BLOCKS, TYPES, EVENT_TYPES };
 });

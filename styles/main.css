@@ -490,11 +490,24 @@ body.resizing #src {
     monospace;
   color: var(--fg);
 }
-.src-highlight .hl-kw {
+.src-highlight .hl-kw,
+.src-highlight .hl-op {
   color: #c586c0;
 }
 .src-highlight .hl-type {
   color: #4ec9b0;
+}
+.src-highlight .hl-var {
+  color: #9cdcfe;
+}
+.src-highlight .hl-num {
+  color: #b5cea8;
+}
+.src-highlight .hl-str {
+  color: #ce9178;
+}
+.src-highlight .hl-esc {
+  color: #d7ba7d;
 }
 .src-highlight .hl-comment {
   color: #6a9955;
