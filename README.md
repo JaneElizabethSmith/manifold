@@ -144,14 +144,35 @@ The runtime, the cloud and the simulator are still on the drawing board. Their d
 
 ## Math-lang (for the simulator)
 
-To test a program, you need a machine to run it against. **Math-lang** is a small language whose syntax **is** mathematical notation, made for describing a machine or process: differential equations, transfer functions, matrices, vectors and more. It lives in its own repository: [`math-lang`](https://codeberg.org/JohnJamesSmith/math-lang).
+To test a program, you need a machine to run it against. **Math-lang** is a small language whose syntax **is** mathematical notation, made for describing a machine or process: differential equations, transfer functions, matrices, vectors and more.
 
 ```
+a := ℝ¹ [Volt]   := 1     ∎     # a voltage of 1 V
+b := ℝ¹ [Ampere] := 1     ∎     # a current of 1 A
+c := ℝ¹ [Watt]   := a ⋅ b ∎     # the power: volts times amps
+
 x := 𝓛(                         # a Laplace transfer function
     (s + 1) /
     (s² + s¹ + 1)
 ) ∎
 ```
+
+Highlights: variables with physical units, step-by-step pipelines (`↦`), exposing values for logging (`@`), piecewise functions, derivatives and integrals, and control-engineering operators (Laplace `𝓛`, discrete `𝓩`, trajectory `𝓣`).
+
+---
+
+## Roadmap
+
+Legend: ✅ done · 🚧 in progress · 🧭 designed on paper · ⬜ not started
+
+1. **A dependable editor** 🚧 *(current focus)* — draw and edit ladder, function block, flowchart and structured text programs, with the text and the diagram always in step.
+2. **A firm language and good checks** 🚧 — the grammar is written down; a project-wide checker and clearer error messages are still to come.
+3. **Turn drawings into something runnable** 🧭 — translate what you draw into instructions the runtime can execute.
+4. **The runtime** ⬜ — run the program on the machine with guaranteed timing, and talk to motors, sensors and operator panels.
+5. **Simulation** ⬜ — test a program against a simulated machine, in numbers and in 3D, before it ever touches real equipment.
+6. **Fleet and cloud** ⬜ — update, monitor and manage a whole fleet of machines from one place.
+
+The detailed notes live in [`ROADMAP.md`](ROADMAP.md) and [`TODO.md`](TODO.md).
 
 ---
 
