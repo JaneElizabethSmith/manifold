@@ -81,20 +81,20 @@ The idea: test your control program against a simulated machine, with numbers *a
 
 <table>
   <tr>
-    <td align="center"><b>Ladder diagram</b><br/><img src="ui/ladder_diagram ✅🚧.png" width="420" /></td>
-    <td align="center"><b>Function block diagram</b><br/><img src="ui/function_block_diagram ✅🚧.png" width="420" /></td>
+    <td align="center"><b>Ladder Diagram (LD)</b><br/><img src="assets/ladder_diagram.png" width="420" /></td>
+    <td align="center"><b>Function Block Diagram (FBD)</b><br/><img src="assets/function_block_diagram.png" width="420" /></td>
   </tr>
   <tr>
-    <td align="center"><b>Sequential function chart</b><br/><img src="ui/sequential_function_chart ✅🚧.png" width="420" /></td>
-    <td align="center"><b>Structured text</b><br/><img src="ui/structured_text ✅🚧.png" width="420" /></td>
+    <td align="center"><b>Sequential Function Chart (SFC)</b><br/><img src="assets/sequential_function_chart.png" width="420" /></td>
+    <td align="center"><b>Structured Text (ST)</b><br/><img src="assets/structured_text.png" width="420" /></td>
   </tr>
   <tr>
-    <td align="center"><b>Holon: composite</b><br/><img src="ui/holon_composite ✅🚧.png" width="420" /></td>
-    <td align="center"><b>Holon: basic (state chart)</b><br/><img src="ui/holon_basic ✅🚧.png" width="420" /></td>
+    <td align="center"><b>Holon: basic</b><br/><img src="assets/holon_basic.png" width="420" /></td>
+    <td align="center"><b>Holon: composite</b><br/><img src="assets/holon_composite.png" width="420" /></td>
   </tr>
   <tr>
-    <td align="center"><b>Project (IEC 61131)</b><br/><img src="ui/project_61131 ✅🚧.png" width="420" /></td>
-    <td align="center"><b>Project (IEC 61499)</b><br/><img src="ui/project_61499 ✅.png" width="420" /></td>
+    <td align="center"><b>Project (IEC 61131)</b><br/><img src="assets/project_61131.png" width="420" /></td>
+    <td align="center"><b>Project (IEC 61499)</b><br/><img src="assets/project_61499.png" width="420" /></td>
   </tr>
 </table>
 
