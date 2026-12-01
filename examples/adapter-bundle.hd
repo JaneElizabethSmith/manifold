@@ -1,0 +1,12 @@
+COMPOSITE adapter_bundle
+	VAR
+		holon_block_basic_1 : holon_block_basic;
+		holon_block_basic_2 : holon_block_basic;
+	END_VAR;
+
+	CONNECT FROM holon_block_basic_1.configured_event TO holon_block_basic_2.initialization_event;
+	CONNECT FROM holon_block_basic_2.configured_event TO holon_block_basic_1.initialization_event;
+
+	CONNECT FROM holon_block_basic_1.run TO holon_block_basic_2.speed;
+	CONNECT FROM holon_block_basic_2.run TO holon_block_basic_1.speed;
+END_COMPOSITE;

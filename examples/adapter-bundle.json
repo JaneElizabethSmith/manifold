@@ -1,0 +1,23 @@
+{
+  "format": "iec-hd-layout",
+  "version": 2,
+  "outline": null,
+  "blocks": {
+    "holon_block_basic_1": { "x": 120, "y": 130 },
+    "holon_block_basic_2": { "x": 740, "y": 130 }
+  },
+  "wires": {},
+  "bundles": [
+    {
+      "a": "holon_block_basic_1",
+      "b": "holon_block_basic_2",
+      "wires": [
+        "holon_block_basic_1.configured_event->holon_block_basic_2.initialization_event",
+        "holon_block_basic_2.configured_event->holon_block_basic_1.initialization_event",
+        "holon_block_basic_1.run->holon_block_basic_2.speed",
+        "holon_block_basic_2.run->holon_block_basic_1.speed"
+      ],
+      "expanded": false
+    }
+  ]
+}

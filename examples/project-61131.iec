@@ -1,0 +1,27 @@
+// IEC 61131-3 view: one configuration, two resources, tasks and the program instances that run in them.
+// Program names are the file names of the runnable files in this folder, with _ for -.
+CONFIGURATION plant
+	VAR_GLOBAL
+		MAX_SPEED : int := 100;
+		READINGS : array[1..3] of int;
+	END_VAR;
+
+	RESOURCE plc1 ON plc_cpu
+		TASK fast (interval := T#10ms, priority := 1, watchdog_time := T#20ms);
+		TASK slow (interval := T#1s, priority := 5);
+
+		// the control loops run in the fast task, in this order
+		PROGRAM p_run WITH fast : set_run_program;
+		PROGRAM p_charts WITH slow : multiple_charts;
+		// no WITH: a background program
+		PROGRAM p_loops : multiple_loops;
+	END_RESOURCE;
+
+	RESOURCE plc2 ON io_cpu
+		TASK alarm (single := alarm_trigger, priority := 0);
+		TASK scan (interval := T#100ms, priority := 3, core := 1);
+
+		PROGRAM p_idle WITH alarm : set_idle_program;
+		PROGRAM p_numeric WITH scan : numeric_rung;
+	END_RESOURCE;
+END_CONFIGURATION;

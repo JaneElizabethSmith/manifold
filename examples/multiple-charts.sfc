@@ -1,0 +1,52 @@
+PROGRAM multiple_charts
+	// One file can hold several independent charts. Each CHART has its own steps,
+	// its own INITIAL STEP and its own transitions, and all charts run side by side.
+	// Step names only need to be unique within their own chart.
+	VAR_INPUT
+		start_pb : bool;
+		stop_pb : bool;
+		tank_full : bool;
+		tank_empty : bool;
+	END_VAR;
+
+	VAR_OUTPUT
+		motor : bool;
+		fill_valve : bool;
+		drain_valve : bool;
+	END_VAR;
+
+	// The drive: start and stop the motor.
+	CHART drive
+		INITIAL STEP idle
+			TRANSITION TO running WHEN start_pb;
+		END_STEP;
+
+		STEP running
+			ACTION NOW
+				FOR motor := TRUE;
+			END_ACTION;
+			TRANSITION TO idle WHEN stop_pb;
+		END_STEP;
+	END_CHART;
+
+	// The tank: fill it, then drain it, again and again. It also has a step called idle.
+	CHART tank
+		INITIAL STEP idle
+			TRANSITION TO filling WHEN start_pb;
+		END_STEP;
+
+		STEP filling
+			ACTION NOW
+				FOR fill_valve := TRUE;
+			END_ACTION;
+			TRANSITION TO draining WHEN tank_full;
+		END_STEP;
+
+		STEP draining
+			ACTION NOW
+				FOR drain_valve := TRUE;
+			END_ACTION;
+			TRANSITION TO idle WHEN tank_empty;
+		END_STEP;
+	END_CHART;
+END_PROGRAM;

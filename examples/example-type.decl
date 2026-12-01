@@ -1,0 +1,27 @@
+(* Structure type: groups named members *)
+TYPE some_struct_type : STRUCT
+	run : bool;
+END_STRUCT;
+END_TYPE;
+
+(* Enumeration type: a fixed set of named values.
+   Default value is 'idle' when a variable of this type is declared. *)
+TYPE e_state : (
+	idle,
+	running,
+	stopped
+) := idle;
+END_TYPE;
+
+(* Subrange type: an integer limited to 0..100.
+   Default value is 50. *)
+TYPE sr_percent : int (0..100) := 50;
+END_TYPE;
+
+(* Array type: 10 elements, indexed 1 to 10. *)
+TYPE a_temps : array[1..10] of real;
+END_TYPE;
+
+(* Derived type: a new name for an elementary type *)
+TYPE my_counter : uint;
+END_TYPE;

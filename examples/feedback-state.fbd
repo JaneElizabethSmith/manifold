@@ -1,0 +1,24 @@
+PROGRAM feedback_state
+	// Recursive loop: the running total needs its own previous value.
+	// The wire out of delay1 reads the previous scan, which is what makes
+	// this loop legal. Without a block that keeps state it would be an error.
+	VAR_INPUT
+		increment : real;
+	END_VAR;
+
+	VAR_OUTPUT
+		total : real;
+	END_VAR;
+
+	VAR
+		sum1 : add_real;
+		limit1 : limit_real;
+		delay1 : delay_real;
+	END_VAR;
+
+	DIAGRAM saturating_accumulator
+		sum1(in1 := increment, in2 := delay1.out);
+		limit1(in := sum1.out, min := 0.0, max := 1000.0, out => total);
+		delay1(in := limit1.out);
+	END_DIAGRAM;
+END_PROGRAM;

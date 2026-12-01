@@ -1,0 +1,205 @@
+(* ====================================================================
+   project.iec - what runs, in which task, in which order - EBNF, v1
+   Notation: ISO 14977 style, as in readable_il.ebnf
+   One file per project, always named project.iec, in the project folder.
+   It follows the IEC 61131-3 configuration model (CONFIGURATION,
+   RESOURCE, TASK, PROGRAM ... WITH). It holds no program code.
+   A second form, SYSTEM, follows the IEC 61499 model (applications mapped
+   onto the resources of devices); see the end of this file.
+   Everything else about the project stays in project.toml: the project
+   name and address assignments (Modbus and so on). Definitions for target
+   names used after ON are planned there too, under [targets.<target-name>].
+   Conventions
+     - Lexical elements are those of readable_il.ebnf: identifier,
+       qualified_name, digits, time_lit, bool_lit, var_decl, comments.
+     - Keywords are UPPERCASE and reserved in this file only:
+       CONFIGURATION END_CONFIGURATION RESOURCE ON END_RESOURCE TASK
+       PROGRAM WITH VAR_GLOBAL RETAIN PERSISTENT END_VAR, and for the
+       SYSTEM form SYSTEM END_SYSTEM DEVICE END_DEVICE APPLICATION
+       END_APPLICATION MAP TO.
+     - Task parameter names and the task types (cyclic, freewheeling) are
+       lowercase and only have this meaning inside a TASK parameter list.
+       They are not reserved: a variable may still be called status,
+       type or core.
+     - Identifiers are case-sensitive. interval is not INTERVAL.
+     - The ";" after every END_ keyword is mandatory, as everywhere in the IL.
+   ==================================================================== *)
+
+
+(* ---------- File ---------- *)
+
+execution_file = configuration | system ;                              (* project.iec: the first keyword decides *)
+
+configuration  = "CONFIGURATION" , identifier ,
+                 { global_block } ,
+                 resource , { resource } ,
+                 "END_CONFIGURATION" , ";" ;
+
+global_block   = "VAR_GLOBAL" , [ "RETAIN" | "PERSISTENT" ] , { var_decl } , "END_VAR" , ";" ;
+                                                                       (* var_decl as in readable_il.ebnf; no AT, see rule 8 *)
+                                                                       (* retention: readable_il.ebnf, rule 18 *)
+
+resource       = "RESOURCE" , identifier , "ON" , identifier ,         (* resource name, target *)
+                 { task | program_inst } ,
+                 "END_RESOURCE" , ";" ;
+
+
+(* ---------- Tasks ---------- *)
+
+task           = "TASK" , identifier ,
+                 "(" , task_param , { "," , task_param } , ")" , ";" ;
+
+task_param     = "interval"             , ":=" , time_lit              (* period of a cyclic task *)
+               | "single"               , ":=" , qualified_name        (* bool variable: run once per rising edge *)
+               | "priority"             , ":=" , digits                (* 0 is the highest *)
+               | "watchdog_time"        , ":=" , time_lit              (* longest allowed run of one execution: rule 10 *)
+               | "watchdog_sensitivity" , ":=" , digits                (* multiplies watchdog_time: rule 10 *)
+               | "core"                 , ":=" , digits                (* CPU core the task is pinned to *)
+               | "type"                 , ":=" , ( "cyclic" | "freewheeling" ) ;
+
+
+(* ---------- Program instances ---------- *)
+
+program_inst   = "PROGRAM" , identifier , [ "WITH" , identifier ] , ":" , identifier , ";" ;
+                                                                       (* instance name, task, program *)
+                                                                       (* PROGRAM p_control WITH fast : control;
+                                                                          PROGRAM p_init : setup;  (no task: background) *)
+
+
+(* ---------- IEC 61499: SYSTEM ----------
+   system > devices > resources > applications. A device holds resources. An
+   application is not part of a device: it maps its function block instances
+   onto resources, and so may run on resources of several devices. *)
+
+system         = "SYSTEM" , identifier ,
+                 { device | application } ,
+                 "END_SYSTEM" , ";" ;
+
+device         = "DEVICE" , identifier , "ON" , identifier ,         (* device name, required target *)
+                 { "RESOURCE" , identifier , ";" } ,
+                 "END_DEVICE" , ";" ;
+
+application    = "APPLICATION" , identifier ,
+                 { map } ,
+                 "END_APPLICATION" , ";" ;
+
+map            = "MAP" , identifier , "TO" , identifier , "." , identifier , ";" ;
+                                                                       (* MAP function_block_instance TO device.resource; *)
+
+
+(* ====================================================================
+   Semantic rules (checked after parsing, not expressible in EBNF)
+
+   1. Shape: exactly one CONFIGURATION. At least one RESOURCE. The
+      runtime runs exactly one resource for now; a second RESOURCE is an
+      error until several resources are designed. The name after ON names
+      the target. It is an identifier only and is not checked yet.
+   2. Names: a task and a program instance share one namespace per
+      resource and must be unique in it. A parameter appears at most once
+      per task. Names are case-sensitive.
+   3. Programs: the program of a PROGRAM line is a runnable file of the
+      project (.ld, .fbd, .sfc, .st) given by its file name without the
+      extension, so batch.sfc is batch. A name with no such file is an
+      error, and so is a file whose name is not a valid identifier.
+      Every program has at most one instance: all variables are global,
+      so a second instance would share every variable with the first and
+      drive the same outputs. A runnable file without an instance gives a
+      warning. .decl files are not listed here: all of them are loaded
+      first, whatever the order.
+   4. WITH: the task must be declared in the same resource. A program
+      instance without WITH is a background program: it runs repeatedly at
+      the lowest priority, after the tasks, as IEC 61131-3 defines it. It
+      does not run once at startup.
+   5. Trigger: every task has exactly one trigger.
+        interval := T#...         cyclic: runs every period
+        single := variable        runs once on each rising edge
+        type := freewheeling      starts again as soon as the last run ended
+      type := cyclic is optional and needs interval. type is not allowed
+      together with single, and type := freewheeling is not allowed
+      together with interval. A task with no trigger, or with two, is an
+      error.
+   6. Parameters
+        priority              required. 0 to 31, 0 is the highest.
+        interval              greater than T#0ms.
+        single                a declared variable of type bool.
+        watchdog_time         greater than T#0ms. Rule 10.
+        watchdog_sensitivity  at least 1, default 1. Needs watchdog_time.
+        core                  0 or more. Whether the target has that core
+                              is checked when the project is loaded.
+   7. Scheduling and order: tasks are preempted. When a task becomes due
+      while a task with a higher priority number runs, the running task
+      is suspended and continues when no more urgent task is due. Tasks
+      of equal priority never preempt each other and start in the order
+      in which they became due. Background programs rank below every task.
+      A freewheeling task is always due, so it starves every task and
+      background program of a higher priority number: that gives a
+      warning.
+      The instances that belong to one task run in the order of the
+      PROGRAM lines, top to bottom. This replaces the file order of
+      project.toml. Each execution of a task is one scan of its programs:
+      the inputs they use are read first, they run in order, and the
+      outputs they write are written last. A variable read by an instance
+      and written by a later instance of the same task gives the quiet
+      note about reading the previous scan's value.
+      Because a task can be preempted in the middle of a scan, a variable
+      that another task writes can change during the scan. Variables of a
+      basic type are read and written as a whole. A variable written in
+      one task and read or written in another gives a quiet note. If it is
+      an array, a structure or a function block instance, which are not
+      read or written as a whole, it gives a warning. Multiple operations that
+      write the same variable or block pin warn, also across tasks. The narrow
+      SET/RST exception for one mutually exclusive pair applies only within a
+      single LD or SFC program unit; it never suppresses cross-task warnings.
+   8. Variables: VAR_GLOBAL in the configuration declares variables that
+      programs reach with VAR_EXTERNAL (readable_il.ebnf, rule 17). The
+      name must not be declared again in any file, and no address (AT)
+      is allowed, because %I, %Q and %M variables are declared in
+      VAR_INPUT, VAR_OUTPUT and VAR. Types used here come from .decl
+      files. The variable of a single := parameter is looked up among the
+      configuration globals and the project variables.
+   9. Missing file: a project without project.iec is an error. A
+      "files" key in project.toml is an error that points here; there is
+      no fallback, so the order has only one source.
+  10. Faults: two timing faults are kept apart.
+      Overrun, recoverable. A cyclic task that is still running when its
+      next period is due has overrun. The due activation is skipped, not
+      queued: no catch-up runs follow. The next execution starts at the
+      first period boundary after the running one ends, so the periods
+      keep their grid from the start of the task. The runtime records
+      each skipped activation and counts it in the overrun counter of the
+      task. The task keeps running. A rising edge of a single variable
+      while the task runs is lost in the same way and counts as an
+      overrun. A freewheeling task cannot overrun.
+      Watchdog timeout, fatal. An execution times out when it has run
+      for watchdog_time multiplied by watchdog_sensitivity, measured on
+      the clock from its start to its end, so the time spent preempted
+      counts. The affected resource is stopped: all of its tasks and
+      background programs. The runtime reports the fault. The resource is
+      not started again automatically, also not by a restart of the
+      runtime, until the fault has been handled. How it is handled is up
+      to the runtime and not defined by this file. The stop is not a
+      cold start: RETAIN and PERSISTENT values are kept.
+
+  SYSTEM form (no runtime exists for it yet; the editor draws and checks it)
+  11. Names: device names are unique in the system, application names are
+      unique in the system, resource names are unique in their device (two
+      devices may both have a resource res1), and the function block
+      instances of an application are unique in it (two applications may
+      both have an instance f). The device.resource of a MAP exists.
+  12. One function block instance runs on one resource: the same instance
+      mapped to two different resources is an error, mapped twice to the same
+      one a warning. An application that maps nothing gives a warning: it
+      does not run.
+  13. Connections: there is no keyword to connect devices. Devices that run
+      function block instances of the same application are connected through
+      that application; the editor draws this, and devices that share no
+      application are not connected. The function blocks themselves, their
+      types and their wiring are not described in this file.
+  14. Every DEVICE has an ON target. The target is an identifier. Its definition
+      is planned for project.toml under [targets.<target-name>], where target-
+      specific settings such as an IP address and other properties will live.
+      The target table and its schema are not implemented or validated yet.
+  Editor note: the editor reports a second RESOURCE of a CONFIGURATION (rule
+  1) as a warning, not an error, so that a configuration with several
+  resources can still be drawn.
+   ==================================================================== *)

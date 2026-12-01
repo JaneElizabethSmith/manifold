@@ -1,0 +1,18 @@
+SERVICE holon_block_service
+	EVENT_INPUT
+		initialization_event : manage;
+		client_request_event : call;
+		server_response_event : respond;
+	END_EVENT;
+	EVENT_OUTPUT
+		configured_event : manage;
+		client_confirmed_event : call;
+		server_indication_event : respond;
+	END_EVENT;
+	VAR_INPUT
+		position : uint;
+	END_VAR;
+	VAR_OUTPUT
+		run : bool;
+	END_VAR;
+END_SERVICE;

@@ -1,0 +1,29 @@
+{
+  "format": "iec-hd-layout",
+  "version": 2,
+  "outline": {
+    "w": 1240,
+    "h": 1560
+  },
+  "blocks": {
+    "event_split": { "x": 110, "y": 70 },
+    "event_merge": { "x": 432, "y": 70 },
+    "event_rendezvous": { "x": 794, "y": 70 },
+    "event_permit": { "x": 110, "y": 316 },
+    "event_select": { "x": 432, "y": 316 },
+    "event_switch": { "x": 794, "y": 316 },
+    "event_delay": { "x": 110, "y": 534 },
+    "event_restart": { "x": 432, "y": 534 },
+    "event_cycle": { "x": 794, "y": 534 },
+    "event_train": { "x": 110, "y": 780 },
+    "event_table": { "x": 432, "y": 780 },
+    "event_n_table": { "x": 794, "y": 780 },
+    "event_set_reset": { "x": 110, "y": 1082 },
+    "event_reset_set": { "x": 432, "y": 1082 },
+    "event_d_flip_flop": { "x": 794, "y": 1082 },
+    "event_rising_edge": { "x": 110, "y": 1300 },
+    "event_falling_edge": { "x": 432, "y": 1300 },
+    "event_up_counter": { "x": 794, "y": 1300 }
+  },
+  "wires": {}
+}

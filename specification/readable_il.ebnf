@@ -1,0 +1,456 @@
+(* ====================================================================
+   Readable IL for IEC 61131-3 languages (LD, FBD, SFC, ST) - EBNF, v3
+   Notation: ISO 14977 style
+     =  definition      ,  concatenation     |  alternation
+     [ ] optional       { } zero or more     ( ) grouping
+     "x" terminal       -  exception         (* *) comment
+   Conventions
+     - Keywords are UPPERCASE and reserved (plus: self, array, of).
+     - Identifiers are case-sensitive. Built-in type names are lowercase.
+     - Whitespace separates tokens and is otherwise insignificant.
+     - Comments: "//" to end of line, or a non-nesting block comment.
+   ==================================================================== *)
+
+
+(* ---------- Program files ----------
+   The editor shows a file without the enclosing program (it is implicit), and the rules
+   below describe that text. On disk the same text is stored inside a program wrapper, the
+   way other editors show it; the editor removes it on opening and restores it on saving:
+
+     stored_file = "PROGRAM" , identifier , file_text , "END_PROGRAM" , ";" ;
+
+   where file_text is one of ld_file, fbd_file, sfc_file, st_file or the text of an .il file,
+   indented by one level. PROGRAM and END_PROGRAM belong to this storage convention only. *)
+
+(* ---------- Files (one top-level rule per file extension) ---------- *)
+(* project.iec has its own grammar: project_iec.ebnf *)
+
+declaration  = var_block | type_decl | fb_decl ;
+decl_file    = { declaration } ;                                      (* .decl *)
+hd_file      = basic_block | composite_block | service_block ;         (* .hd: one holon block, no PROGRAM wrapper *)
+ld_file      = { declaration } , rung , { rung } ;                    (* .ld   *)
+fbd_file     = { declaration } , diagram , { diagram } ;              (* .fbd  *)
+sfc_file     = { declaration } , chart , { chart } ;                  (* .sfc: one or more charts *)
+st_file      = { declaration | loop } ;                               (* .st: named ST regions *)
+loop         = "LOOP" , identifier , ? Structured Text source text ? ,
+               "END_LOOP" , ";" ;
+
+
+(* ---------- Holon blocks (IEC 61499) ----------
+   A .hd file holds one block. There is no PROGRAM wrapper: the block already has a name.
+   Event types pair the standard's event pins; only pins of the same type can be connected:
+     manage  = INIT / INITO      call  = REQ / CNF      respond = IND / RSP
+   (As in IEC 61499, IND is an output and RSP an input of a service block.) *)
+
+event_type   = "manage" | "call" | "respond" ;
+event_block  = ( "EVENT_INPUT" | "EVENT_OUTPUT" ) ,
+               { identifier , ":" , event_type , ";" } , "END_EVENT" , ";" ;
+connect      = "CONNECT" , "FROM" , qualified_name , "TO" ,
+               ( qualified_name | "(" , qualified_name , "," , qualified_name ,
+                 { "," , qualified_name } , ")" ) , ";" ;
+
+basic_block  = "BASIC" , identifier ,
+               { event_block | io_var_block | ecc | connect } , "END_BASIC" , ";" ;
+composite_block = "COMPOSITE" , identifier ,
+               { event_block | io_var_block | connect } , "END_COMPOSITE" , ";" ;
+service_block = "SERVICE" , identifier ,
+               { event_block | io_var_block } , "END_SERVICE" , ";" ;
+io_var_block = var_block ;                                             (* VAR_INPUT, VAR_OUTPUT and, except in SERVICE, VAR *)
+
+(* The execution control chart (ECC) of a BASIC block reuses STEP and TRANSITION. It has one
+   active step, so a transition has one target and there are no joins and no SCOPE.
+   A BASIC block has at most one ECC and it has no name (a name after CHART is an error). Events can be used as booleans
+   in a transition condition. *)
+ecc          = "CHART" , ecc_step , { ecc_step } , "END_CHART" , ";" ;
+ecc_step     = [ "INITIAL" ] , "STEP" , identifier , { ecc_action | ecc_transition } , "END_STEP" , ";" ;
+ecc_action   = "ACTION" , [ identifier , [ ";" ] ] , { "FOR" , identifier , ";" } , "END_ACTION" , ";" ;
+                                                                       (* algorithm (a VAR instance) and/or output events; not neither *)
+ecc_transition = "TRANSITION" , "TO" , identifier , "WHEN" , condition , ";" ;
+
+
+(* ---------- Lexical elements ---------- *)
+
+line_comment  = "//" , { ? any character except newline ? } ;
+block_comment = "(*" , { ? any character except `(*` or `*)` ? } , "*)" ;
+comment       = line_comment | block_comment ;
+                                                                       (* A second opening delimiter before the closing delimiter is a lexical error. *)
+
+letter       = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "I" | "J"
+             | "K" | "L" | "M" | "N" | "O" | "P" | "Q" | "R" | "S" | "T"
+             | "U" | "V" | "W" | "X" | "Y" | "Z"
+             | "a" | "b" | "c" | "d" | "e" | "f" | "g" | "h" | "i" | "j"
+             | "k" | "l" | "m" | "n" | "o" | "p" | "q" | "r" | "s" | "t"
+             | "u" | "v" | "w" | "x" | "y" | "z" ;
+digit        = "0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
+hex_digit    = digit | "A" | "B" | "C" | "D" | "E" | "F" | "a" | "b" | "c" | "d" | "e" | "f" ;
+digits       = digit , { digit } ;
+
+ident_raw    = ( letter | "_" ) , { letter | digit | "_" } ;
+identifier   = ident_raw - keyword ;
+
+base_name    = identifier | "self" ;                                   (* self = the FB instance of the enclosing SCOPE or definition *)
+qualified_name = base_name , { "." , identifier | "[" , operand , { "," , operand } , "]" } ;
+                                                                       (* fb1.variable1, structure2.variable2, timer1.Q, data[i], self.speed *)
+
+keyword      = "VAR" | "VAR_INPUT" | "VAR_OUTPUT" | "VAR_IN_OUT" | "VAR_GLOBAL" | "VAR_EXTERNAL"
+             | "VAR_CONST" | "END_VAR" | "RETAIN" | "PERSISTENT" | "TYPE" | "END_TYPE" | "STRUCT" | "END_STRUCT"
+             | "FUNCTION_BLOCK" | "END_FUNCTION_BLOCK"
+             | "RUNG" | "END_RUNG" | "BRANCH" | "END_BRANCH" | "JOIN"
+             | "SPLIT" | "END_SPLIT" | "SCOPE" | "END_SCOPE" | "FUN"
+             | "DIAGRAM" | "END_DIAGRAM" | "LOOP" | "END_LOOP"
+             | "CHART" | "END_CHART" | "INITIAL" | "STEP" | "END_STEP" | "ACTION" | "END_ACTION"
+             | "FOR" | "TRANSITION" | "FROM" | "TO" | "WHEN"
+             | "AND" | "OR" | "NOT" | "TRUE" | "FALSE"
+             | "BASIC" | "END_BASIC" | "COMPOSITE" | "END_COMPOSITE" | "SERVICE" | "END_SERVICE"
+             | "EVENT_INPUT" | "EVENT_OUTPUT" | "END_EVENT" | "CONNECT"
+             | "self" | "array" | "of" | "AT" | "RISING" | "FALLING"
+             | contact_kw | coil_kw | timer_kw | counter_kw | trigger_kw | bistable_kw | "RES" | "MOV" | "NOT" | "NMI" | "NMO"
+             | math_kw | compare_kw
+             | "NOW" | "SET" | "RST" | "PUL" | "LIM" | "DEL" | "STO" | "RIS" | "FAL" ;
+
+bool_lit     = "TRUE" | "FALSE" ;
+int_lit      = [ "-" ] , digits ;
+real_lit     = [ "-" ] , digits , "." , digits , [ ( "e" | "E" ) , [ "+" | "-" ] , digits ] ;
+time_unit    = "ms" | "s" | "m" | "h" | "d" ;                          (* try "ms" before "m" *)
+time_part    = digits , time_unit ;
+time_lit     = "T#" , time_part , { time_part } ;                      (* T#5s, T#1m30s, T#250ms *)
+string_lit   = "'" , { ? STRING character or IEC escape sequence ? } , "'"
+             | '"' , { ? WSTRING character or IEC escape sequence ? } , '"' ;
+                                                                       (* single quotes = STRING; double quotes = WSTRING.
+                                                                          Escapes include $$, $', $", $L, $N, $P, $R, $T
+                                                                          and two hexadecimal digits after $ for STRING or
+                                                                          four for WSTRING. *)
+literal      = bool_lit | real_lit | int_lit | time_lit | string_lit | enum_lit ;
+enum_lit     = identifier , "#" , identifier ;                        (* state_t#running *)
+
+operand      = literal | qualified_name ;
+named_arg    = identifier , ":=" , operand ;
+output_arg   = identifier , "=>" , qualified_name ;
+named_pin    = named_arg | output_arg ;
+named_args   = named_pin , { "," , named_pin } ;
+
+
+(* ---------- Declarations ---------- *)
+
+var_kind     = "VAR" | "VAR_INPUT" | "VAR_OUTPUT" | "VAR_IN_OUT" | "VAR_GLOBAL" | "VAR_EXTERNAL" | "VAR_CONST" ;
+                                                                       (* VAR_CONST is read-only; VAR_EXTERNAL: rule 17 *)
+var_block    = var_kind , [ "RETAIN" | "PERSISTENT" ] , { var_decl } , "END_VAR" , ";" ;
+                                                                       (* ";" is mandatory; one qualifier at most: rule 18 *)
+var_decl     = identifier , [ "AT" , address ] , ":" , type_ref , [ ":=" , initial_value ] , ";" ;
+                                                                       (* timer1 : ton := T#5s;   start_pb AT %IX0.0 : bool; *)
+address      = "%" , ( "I" | "Q" | "M" ) ,                             (* input, output, memory *)
+               ( "*" | [ "X" | "B" | "W" | "D" | "L" ] , digits , { "." , digits } ) ;
+                                                                       (* %IX0.0 bit, %IW2 word, %I* = assigned in project.toml *)
+
+type_ref     = array_type | string_type | identifier ;                 (* bool sint int dint lint real lreal time,
+                                                                          STRING/WSTRING, or a user type / FB type *)
+array_type   = "array" , "[" , range , { "," , range } , "]" , "of" , type_ref ;
+range        = int_lit , ".." , int_lit ;
+string_type  = ( "string" | "wstring" ) , [ "[" , digits , "]" ] ;
+initial_value = literal | array_initial_value | struct_initial_value ;
+array_initial_value = "[" , initial_value , { "," , initial_value } , "]" ;
+struct_initial_value = "(" , identifier , ":=" , initial_value ,
+                       { "," , identifier , ":=" , initial_value } , ")" ;
+
+type_decl    = struct_type_decl | enum_type_decl | derived_type_decl ;
+struct_type_decl = "TYPE" , identifier , ":" , "STRUCT" , { var_decl } ,
+                   "END_STRUCT" , ";" , "END_TYPE" , ";" ;
+enum_type_decl = "TYPE" , identifier , ":" , "(" , identifier , { "," , identifier } , ")" ,
+                 [ ":=" , identifier ] , ";" ,                         (* default: one of the listed values *)
+                 "END_TYPE" , ";" ;                                  (* simple enumerations; explicit numeric values are not parsed yet *)
+derived_type_decl = "TYPE" , identifier , ":" ,
+                 ( subrange | type_ref ) ,                             (* type_ref covers array types and aliases *)
+                 [ ":=" , initial_value ] , ";" ,
+                 "END_TYPE" , ";" ;
+subrange     = identifier , "(" , number , ".." , number , ")" ;       (* int (0..100): base type and inclusive bounds; the bounds may be negative *)
+                                                                       (* TYPE a_temps : array[1..10] of real;   array type
+                                                                          TYPE my_counter : uint;                alias of an elementary type *)
+
+fb_decl      = "FUNCTION_BLOCK" , identifier , { var_block } ,         (* pin names and directions *)
+               "END_FUNCTION_BLOCK" , ";" ;                            (* interface only: the behavior is built into the runtime *)
+
+
+(* ---------- Ladder Diagram ---------- *)
+
+rung         = "RUNG" , identifier , { rung_element } , "END_RUNG" , ";" ;
+
+rung_element = contact | edge_contact | coil | timer | counter | trigger | bistable | fun_call | reset | move | not_op
+             | math | compare | number_in | number_out | fb_call | branch_group | join | split | scope ;
+
+branch_group = branch , { branch } ;                                   (* adjacent BRANCH blocks are OR-ed *)
+branch       = "BRANCH" , { rung_element } , "END_BRANCH" , ";" ;      (* empty branch = bypass wire *)
+join         = "JOIN" , ( "OR" | "ADD" | "SUB" | "MUL" | "DIV" ) , ";" ;
+                                                                       (* OR closes a group of bool branches; the others merge numeric branches, first branch first *)
+
+split        = "SPLIT" , { rung_element } , "END_SPLIT" , ";" ;        (* side path off the current rung value *)
+
+scope        = "SCOPE" , qualified_name , identifier ,                 (* FB instance, FB pin *)
+               { rung_element } , "END_SCOPE" , ";" ;                 (* immediately follows matching block call *)
+
+contact_kw   = "XIC" | "XIO" | "XIP" | "XIN" ;                         (* --| |--  --|/|--  --|P|--  --|N|-- *)
+coil_kw      = "OTE" | "OTD" | "OTL" | "OTU" | "OTP" | "OTN" ;         (* --( )--  --(/)--  --(S)--  --(R)--  --(P)--  --(N)-- *)
+timer_kw     = "TON" | "TOF" | "TP" | "RTO" | "TONR" | "TOFR" | "RTOR" ;
+counter_kw   = "CTU" | "CTD" | "CTUD" ;
+trigger_kw   = "R_TRIG" | "F_TRIG" ;
+bistable_kw  = "SR" | "RS" ;
+math_kw      = "ADD" | "SUB" | "MUL" | "DIV" ;
+number_in    = "NMI" , qualified_name , ";" ;                      (* numeric accumulator input: --| # |-- *)
+number_out   = "NMO" , qualified_name , ";" ;                     (* numeric accumulator output: --( # )-- *)
+compare_kw   = "EQ" | "NEQ" | "GRT" | "GEQ" | "LES" | "LEQ" ;
+
+contact      = contact_kw , qualified_name , ";" ;                     (* XIC loads its operand as the rung value; XIP and XIN sense a transition of the operand *)
+edge_contact = ( "RISING" | "FALLING" ) , qualified_name , ";" ;        (* rung value = signal; operand = declared previous-value variable *)
+coil         = coil_kw , qualified_name , ";" ;                        (* OTE writes the rung value; OTD its inverse; OTP and OTN sense a transition of the rung value *)
+timer        = timer_kw , identifier , "(" , [ named_args ] , ")" , ";" ;
+counter      = counter_kw , identifier , "(" , [ named_args ] , ")" , ";" ;
+trigger      = trigger_kw , identifier , "(" , [ named_args ] , ")" , ";" ;
+bistable     = bistable_kw , identifier , "(" , [ named_args ] , ")" , ";" ;
+not_op       = "NOT" , ";" ;                                            (* rung value := !(rung value); no operand; drawn --| NOT |-- *)
+reset        = "RES" , qualified_name , ";" ;
+move         = "MOV" , operand , ";" ;                                 (* when the rung has power, the rung value becomes the operand *)
+
+math         = math_kw , operand , ";" ;                               (* one operand: rung value := rung value op operand *)
+compare      = compare_kw , operand , ";" ;                            (* one operand: rung value := rung value cmp operand *)
+
+fb_call      = identifier , "(" , [ named_args ] , ")" , ";" ;
+fun_call     = "FUN" , identifier , "(" , [ named_args ] , ")" , ";" ;
+
+
+(* ---------- Function Block Diagram ---------- *)
+
+diagram      = "DIAGRAM" , identifier , { fbd_call } , "END_DIAGRAM" , ";" ;
+fbd_call     = identifier , "(" , [ fbd_pin , { "," , fbd_pin } ] , ")" , ";" ;
+fbd_pin      = identifier , ":=" , operand                              (* input:  pin := operand   *)
+             | identifier , "=>" , qualified_name ;                     (* output: pin => variable  *)
+                                                                       (* The operand of an input is a variable, a block output
+                                                                          (error1.out) or a literal. An output pin is wired to a
+                                                                          variable only here, inside the call of its block:
+                                                                          limit1(in := sum1.out, out => total);
+                                                                          A diagram holds nothing but block calls; a lone
+                                                                          `total := limit1.out;` is a syntax error. One pin may
+                                                                          be listed with several variables. *)
+
+
+(* ---------- Sequential Function Chart ---------- *)
+
+chart        = "CHART" , identifier ,                                  (* name unique in the file *)
+               { step | join_transition } , "END_CHART" , ";" ;      (* steps exist only inside a chart *)
+
+step         = [ "INITIAL" ] , "STEP" , identifier ,
+               { action | transition } , "END_STEP" , ";" ;
+
+action       = "ACTION" , action_qual , { for_clause | sfc_scope } ,   (* at least one FOR or SCOPE *)
+               "END_ACTION" , ";" ;
+action_qual  = "NOW" | "SET" | "RST" | "PUL" | ( "PUL" , "RIS" ) | ( "PUL" , "FAL" )
+             | ( "LIM" , time_lit ) | ( "DEL" , time_lit )
+             | ( "STO" , "DEL" , time_lit ) | ( "DEL" , "STO" , time_lit )
+             | ( "STO" , "LIM" , time_lit ) ;                         (* LIM, DEL and the STO forms require a duration *)
+for_clause   = "FOR" , target_item , ";" ;
+target_item  = qualified_name , [ ":=" , operand ] ;                   (* FOR speed := 100;  (assumed syntax; see TODO.md SFC-4) *)
+
+sfc_scope    = "SCOPE" , qualified_name , identifier ,                 (* FB instance, FB pin; only directly inside an action *)
+               for_clause , { for_clause } , "END_SCOPE" , ";" ;       (* each SCOPE is drawn as its own box of the action *)
+
+transition   = "TRANSITION" , "TO" , step_targets , "WHEN" , condition , ";" ;
+join_transition = "TRANSITION" , "FROM" , "(" , identifier , "," , identifier ,
+                  { "," , identifier } , ")" , "TO" , step_targets ,
+                  "WHEN" , condition , ";" ;
+step_targets = identifier | "(" , identifier , "," , identifier ,
+               { "," , identifier } , ")" ;
+
+condition    = or_cond ;
+or_cond      = and_cond , { "OR" , and_cond } ;
+and_cond     = not_cond , { "AND" , not_cond } ;
+not_cond     = [ "NOT" ] , primary_cond ;
+primary_cond = comparison | operand | "(" , condition , ")" ;          (* a bare time_lit means time in this step reached it *)
+comparison   = operand , cmp_op , operand ;
+cmp_op       = "=" | "<>" | ">=" | "<=" | ">" | "<" ;
+
+
+(* ====================================================================
+   Rules the grammar cannot express (enforce in semantic analysis)
+   1. Names: case-sensitive; rung and step names unique. Every
+      name must be declared. All variables are global. Block locals are
+      reached through the instance (timer1.speed) or self.speed; a
+      bare name always means the global.
+   2. Types: no implicit conversion. Mixing types is an error. Conversion
+      needs an explicit conversion block.
+   3. Rung value: starts as true (bool). XIC loads its operand (bool or
+      number). XIO loads the inverse (bool only). XIP/XIN need a bool
+      operand (see 8a). ADD/SUB/MUL/DIV and the
+      comparisons use the rung value as A and the operand as B. A math
+      instruction yields a number; a comparison yields a bool. OTE writes
+      the rung value, and its type must equal the target type. OTD writes
+      the inverse of the rung value (bool only). OTL/OTU/OTP/OTN
+      need bool. A rung that mixes types is an error. Only bools carry
+      power; a number is just a number, and 0 is not "off" (assumed; see TODO.md LD-10).
+   4. BRANCH: bool branches merge as OR. JOIN OR; closes a group, so two
+      groups can follow each other (it is optional when nothing follows).
+      Numeric branches need a JOIN.
+      JOIN SUB/DIV: the first branch first, then the rest in text order.
+      Adjacent BRANCH blocks merge until a JOIN closes the group.
+   5. SPLIT: a copy of the rung value at that point. The main rung
+      continues after END_SPLIT.
+   6. SCOPE: input pins are driven by the contents; output pins are read
+      by them. In SFC the pin is driven only while the step is active
+      and stops being driven when the step ends. The FB instance itself
+      is not affected.
+   7. Timers and counters: the preset is declared with := and may be given
+      in the instruction too; the instruction wins, with a warning.
+      Pins use the IEC 61131-3 names: timers .IN .PT .ET .Q (.R on TONR,
+      TOFR, RTOR); counters .CU .CD .R .LD .PV .CV .Q (.QU .QD on CTUD).
+      The preset is the PT (timers) or PV (counters) argument. RES resets
+      .ET (timers) or .CV (counters) and clears .Q. A counter remembers its
+      previous input internally.
+   8. Edges: after XIC sig, RISING prev makes the rung value true when
+      the rung value is true and prev is false (FALLING: the reverse).
+      prev is a declared bool. The runtime copies the rung value into
+      prev at the end of every scan.
+   8a. IEC contacts and coils. All of them are ladder symbols with a fixed
+      meaning; the letter in the symbol is the letter in the IEC drawing.
+        XIC a  --| |--   rung value stays true while a is true
+        XIO a  --|/|--   rung value stays true while a is false
+        XIP a  --|P|--   rung value stays true for one scan when a goes
+                         false -> true (a is true now and was false at the
+                         previous scan)
+        XIN a  --|N|--   rung value stays true for one scan when a goes
+                         true -> false
+        OTE x  --( )--   x = rung value, every scan
+        OTD x  --(/)--   x = NOT rung value, every scan
+        OTL x  --(S)--   if the rung value is true, x is set and stays set
+        OTU x  --(R)--   if the rung value is true, x is reset and stays reset
+        OTP x  --(P)--   x is true for one scan when the rung value goes
+                         false -> true, else false
+        OTN x  --(N)--   x is true for one scan when the rung value goes
+                         true -> false, else false
+      XIP, XIN, OTP and OTN keep their own memory of the previous scan; the
+      program declares no previous-value variable for them. XIP/XIN remember
+      the operand, OTP/OTN remember the rung value at the coil. The memory is
+      updated at the end of every scan, also when the instruction was skipped.
+      RISING and FALLING (rule 8) are the older edge instructions with an
+      explicit previous-value variable.
+   9. Scan: snapshot inputs, run rungs in text order, write outputs. One
+      execution of a task is one scan of its programs (rule 15).
+      If multiple distinct operations can write the same output, or drive the
+      same function block pin, warn; within a task the last one in order wins.
+      A narrow exception permits exactly one SFC SET/RST pair in different
+      steps, or one LD OTL/OTU pair in different rungs, only when control-flow
+      analysis proves their execution cannot overlap (including SFC final
+      scans). The pair must belong to one program unit, never cross files or
+      tasks. If exclusivity is unknown, or there is a third writer, warn. The
+      rule is checked centrally across LD, FBD and SFC files and tasks.
+  10. SFC: steps and joins are written inside CHART name ... END_CHART;
+      blocks, so one file can hold several charts. Chart names are unique.
+      Step names are unique within a chart only, transitions and joins
+      refer to steps of their own chart, and charts run side by side.
+      Each chart has exactly one INITIAL STEP. One or more steps may be active at
+      once when fork transitions are used. A transition to (a, b) activates
+      both targets. TRANSITION FROM (a, b) waits until every source step is
+      active; when it fires, all source steps are deactivated and all target
+      steps are activated. A join may also fork to multiple targets.
+      Transition targets and join sources must exist. Ordinary transitions
+      leaving one step keep first-true priority in their text order.
+      Unmatched forks are a warning, not an error. Every action attached
+      to a step is visited while the step is active and once more in its
+      final scan, when !step.X & step.P is true. This final visit does not
+      extend ordinary active-step outputs: NOW, SET, LIM and DEL keep their
+      active-only effects. RST gets one final cleanup visit; PUL fires on
+      entry, including the initial step on the first scan; PUL RIS and
+      PUL FAL fire for one scan on entry and in the final scan respectively.
+      RST is an overriding reset: an active or final-scan RST forces its
+      target off after all other actions, regardless of text order. It is
+      also the only way to clear a stored action. The SCOPE pin binding
+      remains gated by step.X only and is not extended into the final scan;
+      The ACTION that holds a SCOPE still receives the final visit.
+      Time in a step counts from entry and restarts on each entry.
+  11. FBD: every block instance is declared. Block types carry their data
+      type in the name (add_real, gt_int, int_to_real); the type names
+      are fixed and not generic. Every block runs once per scan (no
+      EN/ENO). An unconnected input uses the default from the .decl file,
+      otherwise 0 or false. A literal on a pin is allowed. Statement
+      order is not execution order: the transpiler sorts by the
+      connections, and blocks that do not depend on each other keep their
+      text order. A loop is legal only through a block that keeps state
+      (delay, timers, counters, bistables and edge detectors); the
+      transpiler detects it and notes in the lowered form which wire
+      reads the previous scan's value. A loop with no stateful block is
+      an error.
+  12. .decl: FB definitions are interface only (pin names and directions).
+      The runtime supplies the behavior of native timers, counters, bistables and
+      related blocks. A user-defined FUNCTION_BLOCK supplies only its interface;
+      the application author must provide its implementation in the target runtime.
+  13. Atomic operations: every instruction takes at most one operand. The
+      operand may be a literal or a variable.
+  14. MOV is the one explicit bridge from power (bool) to a number. OTE of
+      a number leaves the target unchanged when the rung has no value.
+  15. Program order: what runs, and in which order, is given in
+      project.iec (see project_iec.ebnf). The programs of one task run
+      in the order of their PROGRAM lines. A variable read in one program
+      but written by a later program of the same task gives a quiet note
+      (the read sees the previous scan's value). It is not a warning and
+      does not block anything.
+  16. Addresses: %I is allowed only in VAR_INPUT, %Q only in VAR_OUTPUT, and
+      %M in VAR. An address is used by one variable only. A wildcard
+      (%I*, %Q*, %M*) means the address is assigned in project.toml; a
+      wildcard variable without an assignment there is an error.
+  17. VAR_EXTERNAL: allowed in .ld, .fbd, .sfc and .st files, not in .decl.
+      It imports a VAR_GLOBAL variable of the CONFIGURATION in
+      project.iec. The name and the type must match the declaration
+      exactly, including array ranges. No initial value and no address.
+      A configuration global that a program uses without VAR_EXTERNAL is
+      undeclared in that program. Declaring a name both in a file and as
+      a configuration global is an error. VAR_GLOBAL in a program or
+      .decl file keeps its meaning: a project-wide variable. Retention of
+      a configuration global is set where it is declared (rule 18).
+  18. Retention: RETAIN and PERSISTENT are qualifiers of a whole var_block
+      and apply to every variable in it. A variable keeps its value over
+      a restart as follows.
+                           plain     RETAIN    PERSISTENT
+        warm restart       initial   kept      kept
+        cold start         initial   initial   kept
+        new or changed
+        project loaded     initial   initial   kept if name and type
+                                               are unchanged, else initial
+      Warm restart: the resource starts again with the same project after
+      a stop or a power loss. Cold start: the operator resets the
+      resource. "Initial" is the value after := or else 0, false, T#0s.
+      A persistent variable is cleared only by the runtime's separate
+      clear-persistent command, or by a change of its name or type.
+      A changed type includes a changed layout of a user type or of a
+      function block. A name is the key, since every variable is global.
+      Rules: allowed in VAR, VAR_OUTPUT and VAR_GLOBAL. An error in
+      VAR_INPUT, VAR_IN_OUT, VAR_EXTERNAL (the declaration of the
+      configuration global decides) and VAR_CONST (read-only). An error on
+      a variable with a %I or %Q address, because its value belongs to the
+      I/O. RETAIN and PERSISTENT together are not allowed. On a function
+      block instance, a structure or an array the whole value is kept: all
+      pins, elements and the internal state, such as the elapsed time of a
+      timer. The implicit state of SFC steps (.X, .T, .P) and the previous
+      values of edge instructions are not kept: after a restart a chart
+      begins at its initial step. A restore never mixes values from
+      different save points. There is no NON_RETAIN.
+  19. Holon blocks (.hd). BASIC: VAR holds data (often structures) and algorithm
+      instances; an algorithm is a program (.ld, .fbd, .st or .il) used as a type, and
+      a VAR_IN_OUT of the algorithm is bound with CONNECT (an alias, not a copy).
+      CONNECT in a BASIC block: an event with a variable on the same side (input event
+      with VAR_INPUT, output event with VAR_OUTPUT: the variable is sampled when the event
+      occurs, and published when the output event is emitted); a variable or block
+      input to an algorithm pin; an algorithm pin to a block output.
+      COMPOSITE: VAR declares instances of BASIC, COMPOSITE or SERVICE blocks only (a SERVICE block, such as a timer, is a valid instance), never
+      a standard data type. CONNECT joins a block input or an inner output to a block
+      output or an inner input. Events connect only to events of the same type, variables
+      only to variables of the same type, and only in the direction input -> output.
+      SERVICE: the interface of a block whose behavior is built into the runtime, like
+      FUNCTION_BLOCK in a .decl file (which stays as it is). Shown view-only.
+      Names are unique within a block. An ECC needs exactly one INITIAL STEP, its transitions
+      go to steps of the same ECC, an ACTION names a VAR instance, and FOR names an EVENT_OUTPUT.
+      Execution (decided, to be implemented with the lowerer): an event is a boolean that is
+      true for one scan; events move through the connections within the same scan, in the order
+      of the connections, and a loop of events is an error. When an event occurs the ECC runs to
+      completion: transitions without an event are taken until the ECC is stable (an event-less
+      loop is an error). Several events at one block in one scan are handled one after the
+      other in the declaration order of its EVENT_INPUT lines, each to completion; nothing is lost
+      and no queue is needed. The validator warns (SIMULTANEOUS_EVENTS) when two input events of
+      one instance are wired, because the result then depends on that order. Lowered state names carry the instance path
+      (line.motor.idle.X) and composites are flattened.
+   ==================================================================== *)

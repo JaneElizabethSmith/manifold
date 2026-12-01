@@ -1,0 +1,38 @@
+// IEC 61499 view: system > devices > resources > applications.
+// An application maps its function block instances onto resources of devices (not onto the devices).
+// Devices that run parts of the same application are connected through it.
+SYSTEM plant
+	DEVICE plc1 ON plc_cpu
+		RESOURCE res1;
+		RESOURCE safety;
+	END_DEVICE;
+
+	DEVICE edge1 ON edge_cpu
+		RESOURCE res1;
+	END_DEVICE;
+
+	DEVICE hmi1 ON panel_pc
+		RESOURCE ui;
+	END_DEVICE;
+
+	DEVICE standalone ON spare_cpu
+		RESOURCE res1;
+	END_DEVICE;
+
+	APPLICATION line_control
+		MAP conveyor TO plc1.res1;
+		MAP vision TO edge1.res1;
+		MAP safety_loop TO plc1.res1;
+	END_APPLICATION;
+
+	// distributed over three devices
+	APPLICATION monitoring
+		MAP collector TO edge1.res1;
+		MAP interlock TO plc1.safety;
+		MAP dashboard TO hmi1.ui;
+	END_APPLICATION;
+
+	// maps nothing yet
+	APPLICATION spare
+	END_APPLICATION;
+END_SYSTEM;

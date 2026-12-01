@@ -1,0 +1,24 @@
+(* Example Declaration File: reusable types and project-wide variables. *)
+TYPE motor_state_t : (
+	stopped,
+	starting,
+	running,
+	faulted
+) := stopped;
+END_TYPE;
+
+TYPE sensor_t : STRUCT
+	value : real;
+	label : string[40];
+END_STRUCT;
+END_TYPE;
+
+TYPE percentage_t : int (0..100) := 50;
+END_TYPE;
+
+VAR_GLOBAL
+	MAX_SPEED : real := 100.0;
+	READINGS : array[1..3] of real;
+	MOTOR_STATE : motor_state_t := motor_state_t#stopped;
+	PLANT_SENSOR : sensor_t;
+END_VAR;

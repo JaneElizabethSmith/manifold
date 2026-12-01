@@ -1,0 +1,50 @@
+BASIC holon_block_basic
+	EVENT_INPUT
+		initialization_event : manage;
+		client_request_event : call;
+		server_response_event : respond;
+	END_EVENT;
+	EVENT_OUTPUT
+		configured_event : manage;
+		client_confirmed_event : call;
+		server_indication_event : respond;
+	END_EVENT;
+	VAR_INPUT
+		position : uint;
+		speed : bool;
+	END_VAR;
+	VAR_OUTPUT
+		run : bool;
+	END_VAR;
+	VAR
+		struct_variable : some_struct_type;
+		another_struct_variable : some_struct_type;
+		set_idle : set_idle_program;
+		set_run : set_run_program;
+	END_VAR;
+
+	CHART
+		INITIAL STEP idle
+			ACTION set_idle
+				FOR configured_event;
+			END_ACTION;
+			TRANSITION TO running WHEN client_request_event AND speed;
+		END_STEP;
+
+		STEP running
+			ACTION set_run
+				FOR client_confirmed_event;
+			END_ACTION;
+			TRANSITION TO idle WHEN initialization_event;
+		END_STEP;
+	END_CHART;
+
+	CONNECT FROM self.initialization_event TO (self.position, self.speed);
+
+	CONNECT FROM self.configured_event TO self.run;
+
+	CONNECT FROM struct_variable TO (set_idle.struct_variable, set_run.struct_variable);
+	CONNECT FROM another_struct_variable TO set_idle.another_struct_variable;
+
+	CONNECT FROM struct_variable.run TO self.run;
+END_BASIC;

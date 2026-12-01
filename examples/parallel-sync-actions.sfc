@@ -1,0 +1,75 @@
+PROGRAM parallel_sync_actions
+	FUNCTION_BLOCK pid_user
+		// Interface only. The application author supplies the controller implementation.
+		VAR_INPUT
+			setpoint : real;
+			feed_forward : real;
+		END_VAR;
+		VAR_OUTPUT
+			signal : real;
+		END_VAR;
+	END_FUNCTION_BLOCK;
+
+	VAR
+		pid1 : pid_user;
+	END_VAR;
+
+	CHART parallel_sync_actions
+		// SFC example: fork, synchronising join, atomic FOR operations and per-pin SCOPEs.
+		INITIAL STEP idle
+			ACTION NOW
+				FOR heartbeat := TRUE;
+				FOR operation_mode := idle;
+			END_ACTION;
+			TRANSITION TO ramp_up WHEN start_button;
+		END_STEP;
+
+		STEP ramp_up
+			ACTION NOW
+				SCOPE pid1 setpoint
+					FOR speed_target := 300.0;
+				END_SCOPE;
+				SCOPE pid1 feed_forward
+					FOR feed_forward_value := 5.0;
+				END_SCOPE;
+			END_ACTION;
+			TRANSITION TO (motor_start, pressure_check) WHEN ramp_complete;
+		END_STEP;
+
+		STEP motor_start
+			ACTION NOW
+				FOR motor_enable := TRUE;
+			END_ACTION;
+			TRANSITION TO motor_ready WHEN motor_at_speed;
+		END_STEP;
+
+		STEP pressure_check
+			ACTION NOW
+				FOR pressure_target := 8.0;
+			END_ACTION;
+			TRANSITION TO pressure_ready WHEN pressure_ok;
+		END_STEP;
+
+		STEP motor_ready
+		END_STEP;
+
+		STEP pressure_ready
+		END_STEP;
+
+		// Both branches must finish before the synchronising transition can fire.
+		TRANSITION FROM (motor_ready, pressure_ready) TO (production, monitor) WHEN both_ready;
+
+		STEP production
+			ACTION NOW
+				FOR production_enable := TRUE;
+				FOR active_speed := speed_target;
+			END_ACTION;
+		END_STEP;
+
+		STEP monitor
+			ACTION NOW
+				FOR monitor_enable := TRUE;
+			END_ACTION;
+		END_STEP;
+	END_CHART;
+END_PROGRAM;

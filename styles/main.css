@@ -1,0 +1,3521 @@
+:root {
+  --bg: #fafaf7;
+  --panel: #fff;
+  --fg: #1d1d1b;
+  --muted: #6b6b66;
+  --line: #d8d8d0;
+  --wire: #1d1d1b;
+  --accent: #1f6feb;
+  --err: #c62828;
+  --ok: #2e7d32;
+  --use: #d97706;
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #161615;
+    --panel: #1e1e1c;
+    --fg: #ecece6;
+    --muted: #9a9a92;
+    --line: #363632;
+    --wire: #ecece6;
+    --accent: #6aa3ff;
+    --err: #ff7b72;
+    --ok: #6fd08c;
+    --use: #ffb454;
+    color-scheme: dark;
+  }
+}
+:root[data-theme='dark'] {
+  --bg: #161615;
+  --panel: #1e1e1c;
+  --fg: #ecece6;
+  --muted: #9a9a92;
+  --line: #363632;
+  --wire: #ecece6;
+  --accent: #6aa3ff;
+  --err: #ff7b72;
+  --ok: #6fd08c;
+  --use: #ffb454;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    14px/1.4 system-ui,
+    -apple-system,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  display: flex;
+  flex-direction: column;
+}
+header {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+header h1 {
+  font-size: 15px;
+  margin: 0;
+  font-weight: 600;
+}
+#status {
+  flex: 1;
+  font-size: 13px;
+  color: var(--ok);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#status.err {
+  color: var(--err);
+}
+button {
+  font: inherit;
+  padding: 4px 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--fg);
+  border-radius: 6px;
+  cursor: pointer;
+}
+#bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+#bar input {
+  font: inherit;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  width: 150px;
+}
+#bar span {
+  color: var(--muted);
+  font-size: 12px;
+  margin-left: 6px;
+}
+[hidden] {
+  display: none !important;
+}
+#bar .grp {
+  display: contents;
+}
+/* Shared visual language for every IEC editor toolbar. */
+#bar .tool-cluster {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--bg) 72%, var(--panel));
+}
+#bar .tool-cluster-title {
+  flex: 0 0 100%;
+  margin: 0 0 1px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.055em;
+  line-height: 1.1;
+  text-transform: uppercase;
+}
+#bar .tool-cluster .sfc-multi-control {
+  margin: 0 2px;
+}
+#bar .tool-cluster .toolbar-toggle {
+  margin: 0 3px;
+}
+#bar .tool-cluster > input,
+#bar .tool-cluster > select,
+#bar .tool-cluster > textarea {
+  margin: 0 1px;
+}
+#bar .tool-cluster .pin-type-hint {
+  max-width: 190px;
+  white-space: normal;
+}
+@media (max-width: 760px) {
+  #bar .tool-cluster {
+    gap: 4px;
+    padding: 4px 5px;
+  }
+  #bar .tool-cluster-title {
+    flex-basis: 100%;
+  }
+}
+#bar .sep {
+  flex: 0 0 1px;
+  align-self: stretch;
+  background: var(--line);
+  margin: 0 6px;
+}
+#bar button:disabled,
+#bar input:disabled,
+#bar textarea:disabled,
+#bar select:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+svg .pin {
+  fill: var(--bg);
+  stroke: var(--wire);
+  stroke-width: 1.2;
+  cursor: crosshair;
+}
+svg .pin:hover {
+  fill: var(--accent);
+}
+svg .pin.sel {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+header select,
+#bar select {
+  font: inherit;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+}
+#bar #pv {
+  width: 110px;
+}
+#bar #sfcActionValue {
+  width: 160px;
+}
+#bar #sfcActionTargets {
+  width: 230px;
+  min-height: 42px;
+  resize: vertical;
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.25;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+}
+#bar .sfc-multi-control {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+#bar .sfc-multi-control select[multiple] {
+  min-width: 112px;
+  max-width: 150px;
+  height: 58px;
+  padding: 2px 4px;
+  font-size: 11px;
+}
+#bar .toolbar-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0 4px;
+  color: var(--fg);
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+#bar .toolbar-toggle input {
+  width: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--accent);
+}
+svg .rhit {
+  fill: transparent;
+  cursor: pointer;
+}
+svg g.rt:hover .rhit {
+  fill: var(--accent);
+  fill-opacity: 0.12;
+}
+/* The strip along the left power rail still selects the rung, but is never lit up. */
+svg g.rt .rhit.rrail,
+svg g.rt:hover .rhit.rrail,
+svg g.rt.sel .rhit.rrail {
+  fill: transparent;
+  stroke: none;
+}
+svg g.rt.sel .rhit {
+  fill: var(--accent);
+  fill-opacity: 0.2;
+  stroke: var(--accent);
+  stroke-width: 1.2;
+}
+main {
+  position: relative;
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+#ed {
+  position: relative;
+  width: 42%;
+  min-width: 160px;
+  display: flex;
+  border-right: 0;
+  background: var(--panel);
+  min-height: 0;
+}
+/* The divider stays narrow; its two arrow controls float over the line without
+   taking space from either pane. The handle remains independently keyboard-draggable. */
+#split {
+  flex: 0 0 auto;
+  position: relative;
+  width: 7px;
+  margin: 0 -3px 0 -3px;
+  z-index: 3;
+  background: transparent;
+}
+#splitHandle {
+  position: absolute;
+  inset: 0;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+}
+#splitHandle::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+  background: var(--line);
+  transition:
+    background 0.1s,
+    width 0.1s,
+    left 0.1s;
+}
+#splitHandle:hover::before,
+#splitHandle:focus-visible::before,
+#splitHandle.dragging::before {
+  left: 2px;
+  width: 3px;
+  background: var(--accent);
+}
+#splitControls {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  gap: 1px;
+  padding: 1px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+  box-shadow: 0 2px 7px color-mix(in srgb, #000 14%, transparent);
+}
+#splitControls button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+#splitControls button:hover {
+  border-color: color-mix(in srgb, var(--accent) 25%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  color: var(--fg);
+}
+#splitControls button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+#splitControls button[aria-pressed='true'] {
+  color: var(--accent);
+}
+#splitControls button span {
+  display: block;
+  transform: translateY(-1px);
+}
+/* In a single-pane layout, keep the complementary arrow at the exposed pane edge
+   so the other editor can be restored without returning to the layout toolbar. */
+#soloPaneControls {
+  position: absolute;
+  z-index: 4;
+  top: 50%;
+  display: none;
+  padding: 1px;
+  transform: translateY(-50%);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+  box-shadow: 0 2px 7px color-mix(in srgb, #000 14%, transparent);
+}
+#soloPaneControls button {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+#soloPaneControls button:hover {
+  border-color: color-mix(in srgb, var(--accent) 25%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  color: var(--fg);
+}
+#soloPaneControls button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+#soloPaneControls button span {
+  display: block;
+  transform: translateY(-1px);
+}
+body.editor-layout-diagram-only #soloPaneControls {
+  left: 0;
+  display: flex;
+}
+body.editor-layout-diagram-only #soloPaneControls [data-solo-pane='diagram'] {
+  display: inline-flex;
+}
+body.editor-layout-text-only #soloPaneControls {
+  right: 0;
+  display: flex;
+}
+body.editor-layout-text-only #soloPaneControls [data-solo-pane='text'] {
+  display: inline-flex;
+}
+body.plain-text-mode #soloPaneControls {
+  display: none !important;
+}
+body.resizing {
+  cursor: col-resize;
+  user-select: none;
+}
+body.resizing #view,
+body.resizing #vartable,
+body.resizing #src {
+  pointer-events: none;
+}
+#gut {
+  margin: 0;
+  flex: 0 0 auto;
+  min-width: 3ch;
+  padding: 12px 8px 48px 10px;
+  text-align: right;
+  color: var(--muted);
+  border-right: 1px solid var(--line);
+  overflow: hidden;
+  user-select: none;
+  font:
+    13px/1.5 ui-monospace,
+    Consolas,
+    Menlo,
+    monospace;
+}
+/* The textarea and the syntax-highlight backdrop share this box. */
+#srcwrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  background: var(--panel);
+}
+/* The read-only copy of the source painted with token colours (see js/editor/highlight.js).
+   The textarea above it keeps its own transparent text, caret and native selection. */
+.src-highlight {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  margin: 0;
+  border: 0;
+  /* Extra end padding keeps the layer scrollable at least as far as the textarea,
+     also when a scrollbar or long unwrapped lines change the textarea's client size. */
+  padding: 12px 48px 48px 12px;
+  overflow: hidden;
+  pointer-events: none;
+  white-space: pre;
+  tab-size: 4;
+  font:
+    13px/1.5 ui-monospace,
+    Consolas,
+    Menlo,
+    monospace;
+  color: var(--fg);
+}
+.src-highlight .hl-kw {
+  color: #c586c0;
+}
+.src-highlight .hl-type {
+  color: #4ec9b0;
+}
+.src-highlight .hl-comment {
+  color: #6a9955;
+}
+#src {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  border: 0;
+  padding: 12px;
+  background: transparent;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--fg);
+  font:
+    13px/1.5 ui-monospace,
+    Consolas,
+    Menlo,
+    monospace;
+  tab-size: 4;
+  outline: none;
+  white-space: pre;
+  overflow: auto;
+}
+/* A translucent selection keeps the token-coloured text readable while a native selection exists. */
+#src::selection {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+/* Painted source-line highlights (see selection.js): one strip per line, drawn in the system
+   selection colour so they visually match ordinary text selection. */
+#srcmarks {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+  font:
+    13px/1.5 ui-monospace,
+    Consolas,
+    Menlo,
+    monospace;
+}
+.srcmark {
+  position: absolute;
+  background: Highlight;
+  opacity: 0.55;
+}
+/* The graphical side: the variable drawer on top, the diagram below. */
+#viewpane {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+#view {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  /* the top padding leaves room for the lid that hangs from the drawer */
+  padding: 28px 14px 14px;
+}
+/* FBD diagrams may intentionally be wider than the viewport. Keep their natural
+   SVG width so the user can pan horizontally instead of compressing blocks. */
+#view > svg {
+  display: block;
+  max-width: none;
+}
+/* Use the extra horizontal space only when the diagram has its own full-width
+   pane. Auto margins center diagrams that fit, while oversized SVGs retain a
+   zero left margin so their left edge remains reachable when scrolling. */
+body.editor-layout-diagram-only #view > svg {
+  margin-inline: auto;
+}
+/* Keep SFC previews left-aligned in split view. The SFC renderer handles
+   consistent alignment within each chart's own SVG canvas. */
+/* Comments are directly editable from the diagram: double-click or focus and press Enter. */
+svg .diagram-comment {
+  cursor: text;
+  outline: none;
+}
+svg .diagram-comment:hover text,
+svg .diagram-comment:focus text {
+  fill: var(--accent);
+  text-decoration: underline;
+}
+.diagram-comment-editor {
+  display: grid;
+  grid-template-rows: auto minmax(36px, 1fr) auto auto;
+  gap: 7px;
+  padding: 10px;
+  min-width: 220px;
+  min-height: 150px;
+  max-width: calc(100% - 16px);
+  max-height: calc(100% - 16px);
+  resize: both;
+  overflow: auto;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--fg);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 28%);
+}
+.diagram-comment-editor-title {
+  font-size: 12px;
+  font-weight: 650;
+}
+.diagram-comment-editor-input {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 12px/1.45 ui-monospace, Consolas, Menlo, monospace;
+}
+textarea.diagram-comment-editor-input {
+  height: 100%;
+  resize: none;
+}
+input.diagram-comment-editor-input {
+  height: 32px;
+}
+.diagram-comment-editor-input:focus {
+  outline: 1px solid var(--accent);
+  border-color: var(--accent);
+}
+.diagram-comment-editor-hint {
+  color: var(--muted);
+  font-size: 11px;
+}
+.diagram-comment-editor-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+svg text {
+  fill: var(--fg);
+  font:
+    12px ui-monospace,
+    Consolas,
+    Menlo,
+    monospace;
+}
+svg .m {
+  fill: var(--muted);
+}
+svg .b {
+  font-weight: 700;
+}
+svg .t {
+  font:
+    600 13px system-ui,
+    sans-serif;
+}
+svg .diagram-comment-text {
+  font: 12px ui-monospace, Consolas, Menlo, monospace;
+  white-space: pre;
+  tab-size: 4;
+  /* Comments read as comments in the diagram, too (same green as the text editor). */
+  fill: #6a9955;
+}
+svg .w {
+  stroke: var(--wire);
+  stroke-width: 1.6;
+  fill: none;
+}
+svg .fbd-jump-mask {
+  stroke: var(--bg);
+  stroke-width: 5.5;
+  fill: none;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+svg .fbd-jump-vertical {
+  stroke: var(--wire);
+  stroke-width: 1.6;
+  fill: none;
+  pointer-events: none;
+}
+svg .fbd-jump-arch {
+  stroke: var(--wire);
+  stroke-width: 1.6;
+  fill: none;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+svg .r {
+  stroke: var(--wire);
+  stroke-width: 3;
+}
+svg .arrowhead {
+  fill: var(--wire);
+  stroke: none;
+}
+svg .fbd-variable-column-bg {
+  fill: var(--panel);
+  stroke: var(--line);
+  stroke-width: 1.2;
+}
+svg .fbd-variable-row-bg {
+  fill: var(--bg);
+  stroke: var(--line);
+  stroke-width: 0.8;
+}
+svg .fbd-variable-placeholder-bg {
+  fill: color-mix(in srgb, var(--muted) 12%, var(--panel));
+  stroke: color-mix(in srgb, var(--muted) 48%, var(--line));
+  stroke-width: 0.8;
+  stroke-dasharray: 3 3;
+}
+svg .fbd-variable-placeholder {
+  cursor: default;
+}
+svg .fbd-variable-slot {
+  transition: transform 120ms ease-out;
+}
+svg .fbd-variable-slot.fbd-variable-dragging {
+  transition: none;
+}
+svg .fbd-variable-move {
+  cursor: pointer;
+  opacity: 0.55;
+}
+svg .fbd-variable-move:hover,
+svg .fbd-variable-move:focus {
+  opacity: 1;
+}
+svg .fbd-variable-move:hover text,
+svg .fbd-variable-move:focus text {
+  fill: var(--accent);
+  font-weight: 700;
+}
+svg .fbd-variable-row {
+  cursor: grab;
+  outline: none;
+  touch-action: none;
+  transition: transform 120ms ease-out;
+}
+svg .fbd-variable-row.fbd-variable-dragging {
+  cursor: grabbing;
+  opacity: 0.86;
+  transition: none;
+}
+svg .fbd-variable-slot.fbd-variable-drop-target .fbd-variable-row-bg,
+svg .fbd-variable-slot.fbd-variable-drop-target .fbd-variable-placeholder-bg {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  fill: var(--accent);
+  fill-opacity: 0.14;
+}
+svg .fbd-variable-drop-indicator {
+  fill: var(--accent);
+  fill-opacity: 0.14;
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+  pointer-events: none;
+}
+svg .fbd-variable-drop-indicator-hidden {
+  display: none;
+}
+svg circle.pin.fbd-variable-pin-target {
+  stroke: var(--accent);
+  stroke-width: 3;
+  filter: drop-shadow(0 0 3px var(--accent));
+}
+svg .fbd-variable-add {
+  cursor: pointer;
+}
+svg .fbd-variable-add-bg {
+  fill: var(--bg);
+  stroke: var(--line);
+  stroke-width: 0.8;
+}
+svg .fbd-variable-add:hover .fbd-variable-add-bg,
+svg .fbd-variable-add:focus .fbd-variable-add-bg {
+  stroke: var(--accent);
+  fill: var(--accent);
+  fill-opacity: 0.12;
+}
+svg .fbd-variable-row:hover .fbd-variable-row-bg,
+svg .fbd-variable-row:focus .fbd-variable-row-bg {
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  fill: var(--accent);
+  fill-opacity: 0.08;
+}
+svg .fbd-variable-wire {
+  stroke: var(--wire);
+  stroke-width: 1.2;
+  stroke-dasharray: 3 2;
+  fill: none;
+}
+svg .fbd-editable-wire {
+  cursor: pointer;
+}
+svg .fbd-editable-wire.selected {
+  stroke: var(--accent);
+  stroke-width: 2.4;
+}
+svg .fbd-wire-hit {
+  stroke: transparent;
+  stroke-width: 12;
+  fill: none;
+  cursor: pointer;
+}
+svg .fbd-route-handle {
+  fill: var(--bg);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  cursor: move;
+  pointer-events: all;
+  touch-action: none;
+}
+svg .fbd-route-handle:hover {
+  fill: var(--accent);
+}
+svg .fbd-block {
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+svg .bx {
+  stroke: var(--wire);
+  stroke-width: 1.4;
+  fill: var(--panel);
+}
+svg .sc {
+  stroke: var(--accent);
+  stroke-width: 1.2;
+  fill: none;
+  stroke-dasharray: 5 4;
+}
+svg .stub {
+  fill: var(--wire);
+}
+svg .nethit {
+  fill: transparent;
+  cursor: pointer;
+}
+svg .nethit:hover {
+  fill: var(--accent);
+  fill-opacity: 0.35;
+}
+svg .nethit.netsel {
+  fill: var(--accent);
+  fill-opacity: 0.6;
+}
+svg .dot {
+  fill: var(--wire);
+}
+svg .fbox {
+  fill: none;
+  stroke: none;
+  pointer-events: none;
+}
+svg g.fm.sel > .fbox {
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  fill: var(--accent);
+  fill-opacity: 0.07;
+}
+svg .fhit {
+  fill: transparent;
+  cursor: pointer;
+}
+svg .fhit:hover {
+  fill: var(--accent);
+  fill-opacity: 0.28;
+}
+svg g.fm.sel > .fhit {
+  fill: var(--accent);
+  fill-opacity: 0.5;
+}
+svg .hit {
+  fill: transparent;
+  cursor: pointer;
+}
+svg .hit:hover {
+  fill: var(--accent);
+  fill-opacity: 0.08;
+}
+svg g.sel > .hit {
+  fill: var(--accent);
+  fill-opacity: 0.18;
+  stroke: var(--accent);
+  stroke-width: 1.2;
+}
+@media (max-width: 760px) {
+  main {
+    flex-direction: column;
+  }
+  #ed {
+    width: 100%;
+    height: 40%;
+    min-width: 0;
+    min-height: 120px;
+  }
+  #split {
+    width: auto;
+    height: 9px;
+    margin: -4px 0;
+    cursor: row-resize;
+  }
+  #splitHandle::before {
+    top: 4px;
+    bottom: auto;
+    left: 0;
+    right: 0;
+    width: auto;
+    height: 1px;
+  }
+  #splitHandle:hover::before,
+  #splitHandle:focus-visible::before,
+  #splitHandle.dragging::before {
+    top: 3px;
+    left: 0;
+    width: auto;
+    height: 3px;
+  }
+  body.resizing {
+    cursor: row-resize;
+  }
+}
+
+/* Visual feedback while a supported program file is dragged over the editor. */
+main.file-drop-active {
+  outline: 3px dashed var(--accent);
+  outline-offset: -6px;
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg));
+}
+
+/* File workspace / explorer */
+header .brand-mark {
+  display: block;
+  width: 34px;
+  height: 34px;
+  flex: 0 0 34px;
+  object-fit: contain;
+}
+header #saveFile {
+  flex: 0 0 auto;
+}
+.workbench {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+  min-width: 0;
+}
+#fileExplorer {
+  flex: 0 0 250px;
+  width: 250px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+}
+.explorer-heading {
+  min-height: 42px;
+  padding: 7px 9px 6px 13px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.explorer-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+.explorer-heading button {
+  padding: 3px 7px;
+  font-size: 12px;
+}
+.workspace-name {
+  padding: 8px 13px 6px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#fileTree {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 3px 6px 12px;
+  font-size: 13px;
+}
+.explorer-empty {
+  margin: 10px 7px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+}
+.tree-directory summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 27px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  user-select: none;
+}
+.tree-directory summary::-webkit-details-marker {
+  display: none;
+}
+.tree-directory summary:hover,
+.tree-file:hover {
+  background: color-mix(in srgb, var(--accent) 9%, var(--panel));
+}
+.tree-directory[open] > summary .folder-icon {
+  transform: rotate(90deg);
+}
+.tree-icon {
+  flex: 0 0 15px;
+  width: 15px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+.folder-icon {
+  transition: transform 0.1s ease;
+}
+.file-icon {
+  color: var(--accent);
+}
+.tree-children {
+  padding-left: 13px;
+}
+.tree-file-row {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  min-width: 0;
+}
+.tree-file {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 27px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 6px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tree-file.active {
+  background: color-mix(in srgb, var(--accent) 15%, var(--panel));
+}
+.tree-file-sidecar {
+  flex: 0 0 28px;
+  min-height: 27px;
+  padding: 1px 3px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  line-height: 1;
+}
+.tree-file-sidecar:hover {
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  color: var(--fg);
+}
+.tree-file-sidecar.active {
+  background: color-mix(in srgb, var(--accent) 17%, var(--panel));
+  color: var(--fg);
+}
+.tree-file span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.workspace-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.workspace-tabs-row {
+  flex: 0 0 36px;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+#fileTabs {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  display: flex;
+  align-items: stretch;
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: transparent;
+  scrollbar-width: thin;
+}
+.editor-layout-controls {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 7px;
+  border-left: 1px solid var(--line);
+}
+.editor-layout-controls button {
+  padding: 4px 8px;
+  border-color: transparent;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.editor-layout-controls button:hover {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--fg);
+}
+.editor-layout-controls button[aria-pressed='true'] {
+  border-color: var(--line);
+  background: var(--panel);
+  color: var(--accent);
+  font-weight: 650;
+}
+.editor-layout-controls button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.empty-tabs {
+  align-self: center;
+  padding: 0 13px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.file-tab {
+  flex: 0 0 auto;
+  min-width: 100px;
+  max-width: 210px;
+  display: flex;
+  align-items: stretch;
+  border-right: 1px solid var(--line);
+  background: color-mix(in srgb, var(--bg) 88%, var(--panel));
+  transition: transform 145ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  touch-action: pan-y;
+  user-select: none;
+}
+.file-tab .tab-open {
+  cursor: grab;
+}
+.file-tab.dragging {
+  position: relative;
+  z-index: 2;
+  opacity: 0.9;
+  cursor: grabbing;
+  box-shadow: 0 5px 14px color-mix(in srgb, #000 24%, transparent);
+  transition: none;
+}
+#fileTabs.is-dragging {
+  cursor: grabbing;
+  scroll-behavior: auto;
+}
+#fileTabs.is-dragging .tab-open {
+  cursor: grabbing;
+}
+.file-tab.active {
+  background: var(--panel);
+  border-bottom: 2px solid var(--accent);
+}
+.file-tab .tab-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 5px 0 11px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--fg);
+  text-align: left;
+  font-size: 12px;
+}
+.tab-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tab-dirty {
+  flex: 0 0 8px;
+  color: var(--fg);
+  font-size: 9px;
+}
+.file-tab .tab-close {
+  align-self: center;
+  flex: 0 0 23px;
+  width: 23px;
+  height: 23px;
+  margin: 0 4px 0 1px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 17px;
+  line-height: 1;
+}
+.file-tab .tab-close:hover {
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  color: var(--fg);
+}
+/* Allow either editor to use the whole workspace without losing the layout controls. */
+body.editor-layout-text-only #split,
+body.editor-layout-text-only #viewpane,
+body.editor-layout-diagram-only #split,
+body.editor-layout-diagram-only #ed {
+  display: none !important;
+}
+body.editor-layout-text-only #ed {
+  flex: 1 1 100% !important;
+  width: 100% !important;
+  height: 100% !important;
+  min-width: 0;
+  min-height: 0;
+  border-right: 0;
+}
+body.editor-layout-diagram-only #viewpane {
+  flex: 1 1 100%;
+  width: 100%;
+  min-width: 0;
+}
+body.plain-text-mode #bar {
+  display: none;
+}
+.plain-text-mode #viewpane,
+.plain-text-mode #view,
+.plain-text-mode #split {
+  display: none;
+}
+.plain-text-mode .editor-layout-controls {
+  display: none;
+}
+.plain-text-mode #ed {
+  flex: 1 1 auto;
+  width: 100%;
+  border-right: 0;
+}
+/* Plain-text files have no graphical pane, so the text editor must remain visible
+   even when the saved multi-pane preference was "Diagram only". */
+body.plain-text-mode.editor-layout-diagram-only #ed {
+  display: flex !important;
+}
+@media (max-width: 760px) {
+  .workbench {
+    flex-direction: column;
+  }
+  #fileExplorer {
+    flex: 0 0 auto;
+    width: 100%;
+    max-height: 190px;
+    border-right: 0;
+    border-bottom: 1px solid var(--line);
+  }
+  #fileTree {
+    max-height: 130px;
+  }
+  .workspace-main {
+    flex: 1 1 0;
+  }
+}
+
+.explorer-actions { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
+.explorer-actions button { padding:3px 6px; font-size:11px; }
+.file-context-menu { position:fixed; z-index:10000; display:flex; flex-direction:column; min-width:155px; padding:4px; background:var(--panel); border:1px solid var(--line); border-radius:6px; box-shadow:0 5px 20px #0003; }
+.file-context-menu button { border:0; border-radius:3px; background:transparent; color:var(--fg); text-align:left; padding:7px 10px; cursor:pointer; }
+.file-context-menu button:hover { background:color-mix(in srgb,var(--accent) 14%,var(--panel)); }
+
+.pin-type-hint {
+  color: var(--muted, #8b8b8b);
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+/* IEC 61499 blocks (.hd) */
+svg .hd-body {
+  fill: var(--panel);
+  stroke: var(--wire);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+svg .hd-outline {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 2.2;
+  stroke-linejoin: round;
+}
+svg .hd-small {
+  fill: var(--muted);
+  font-size: 10px;
+}
+svg .hd-type {
+  fill: var(--muted);
+  font-size: 11px;
+}
+svg .hd-stub {
+  stroke-width: 1.8;
+  fill: none;
+}
+svg .hd-event-wire {
+  stroke: #1b8a5a;
+}
+svg .hd-data-wire {
+  stroke: #2f6fd1;
+}
+svg .hd-pin {
+  fill: var(--bg);
+  stroke-width: 1.6;
+}
+svg .hd-border-pin {
+  fill: var(--bg);
+  stroke-width: 1.8;
+}
+svg .hd-wire {
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+svg .hd-wire-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 9;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+svg .hd-wire-group.selected .hd-wire {
+  /* Data-wire selection keeps the editor accent; event wires get a bright green variant below. */
+  stroke: var(--accent);
+  stroke-width: 3.6;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 2px var(--accent));
+}
+svg .hd-wire-group.selected .hd-wire.hd-event-wire {
+  /* A light, luminous green preserves the event-wire colour family while clearly indicating selection. */
+  stroke: #8ef5b2;
+  stroke-width: 3.6;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 3px #70f3a0);
+}
+svg .hd-editable-wire {
+  cursor: pointer;
+}
+svg .hd-route-handle {
+  fill: var(--bg);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  cursor: move;
+  pointer-events: all;
+  touch-action: none;
+}
+svg .hd-route-handle:hover {
+  fill: var(--accent);
+}
+svg .hd-route-handle.hd-event-route-handle {
+  /* Event-wire handles use the same luminous green as the selected event wire. */
+  stroke: #8ef5b2;
+}
+svg .hd-route-handle.hd-event-route-handle:hover {
+  fill: #8ef5b2;
+  stroke: #70f3a0;
+}
+svg .hd-jump-mask {
+  stroke: var(--bg);
+  stroke-width: 5.5;
+  fill: none;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+svg .hd-jump-vertical {
+  fill: none;
+  stroke-width: 1.8;
+  pointer-events: none;
+}
+svg .hd-jump-arch {
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+svg .hd-with {
+  stroke: var(--wire);
+  stroke-width: 1.6;
+}
+svg .hd-with-box {
+  fill: var(--bg);
+  stroke: var(--wire);
+  stroke-width: 1.6;
+}
+svg .hd-instance.hd-unresolved .hd-body {
+  stroke-dasharray: 5 3;
+}
+svg .hd-resize {
+  fill: var(--bg);
+  stroke: var(--muted);
+  stroke-width: 1.4;
+  cursor: nwse-resize;
+}
+svg .hd-ecc-state {
+  fill: var(--panel);
+  stroke: var(--wire);
+  stroke-width: 1.6;
+}
+svg .hd-ecc-initial {
+  fill: none;
+  stroke: var(--wire);
+  stroke-width: 1.2;
+}
+svg .hd-ecc-sep {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+svg .hd-ecc-t {
+  fill: none;
+  stroke: var(--wire);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+svg .hd-ecc-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 9;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+svg .hd-ecc-cond {
+  fill: var(--fg);
+  font-size: 11px;
+}
+svg .hd-ecc-event {
+  fill: #1b8a5a;
+}
+
+/* BASIC block internal VAR-to-algorithm diagram */
+svg .hd-algorithm-heading {
+  fill: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+svg .hd-algorithm-card {
+  fill: var(--panel);
+  stroke: var(--wire);
+  stroke-width: 1.8;
+}
+/* The algorithm card is wrapped in its source-line group, like other selectable diagram items. */
+svg g[data-line].sel > .hd-algorithm-block {
+  fill: var(--accent);
+  fill-opacity: 0.12;
+  stroke: var(--accent);
+  stroke-width: 2.6;
+}
+svg g[data-line].sel > .hd-algorithm-name {
+  fill: var(--accent);
+}
+/* Selected VAR and PORT cards use the same visible source-line highlight as algorithms. */
+svg g[data-line].sel > .hd-algorithm-var,
+svg g[data-line].sel > .hd-algorithm-port-card {
+  fill: var(--accent);
+  fill-opacity: 0.12;
+  stroke: var(--accent);
+  stroke-width: 2.6;
+}
+svg .hd-algorithm-var {
+  fill: var(--panel);
+}
+svg .hd-algorithm-name {
+  fill: var(--fg);
+  font-size: 13px;
+  font-weight: 650;
+}
+svg .hd-algorithm-divider {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+svg .hd-algorithm-row-name {
+  fill: var(--fg);
+  font-size: 11px;
+  font-weight: 650;
+  pointer-events: none;
+}
+svg .hd-algorithm-row-type,
+svg .hd-algorithm-member-type {
+  fill: var(--muted);
+  font-size: 9px;
+  pointer-events: none;
+}
+svg .hd-algorithm-member-name {
+  fill: var(--fg);
+  font-size: 10px;
+  pointer-events: none;
+}
+svg .hd-algorithm-badge {
+  fill: var(--bg);
+  stroke: var(--line);
+  stroke-width: 0.8;
+}
+svg .hd-algorithm-badge-input {
+  fill: color-mix(in srgb, var(--accent) 10%, var(--panel));
+}
+svg .hd-algorithm-badge-output {
+  fill: color-mix(in srgb, var(--ok) 11%, var(--panel));
+}
+svg .hd-algorithm-badge-inout {
+  fill: color-mix(in srgb, var(--muted) 12%, var(--panel));
+}
+svg .hd-algorithm-badge-text {
+  fill: var(--muted);
+  font-size: 8px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+svg .hd-algorithm-wire-line {
+  stroke-width: 1.8;
+  pointer-events: none;
+}
+svg .hd-algorithm-wire .hd-wire-hit {
+  stroke-width: 10;
+}
+svg .hd-algorithm-wire.selected .hd-wire,
+svg .hd-algorithm-wire.sel .hd-wire {
+  stroke: var(--accent);
+  stroke-width: 3.2;
+}
+svg .hd-algorithm-pin {
+  cursor: default;
+}
+#view .hd-algorithm-pin.hd-pin-pending .hd-pin {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+
+/* connect modes */
+body.hd-connecting:not(.hd-connecting-var-to-algorithm):not(.hd-connecting-algorithm-to-var):not(.hd-connecting-var-to-port):not(.hd-connecting-port-to-var) #view .hd-pinrow {
+  cursor: crosshair;
+}
+body.hd-connecting:not(.hd-connecting-var-to-algorithm):not(.hd-connecting-algorithm-to-var):not(.hd-connecting-var-to-port):not(.hd-connecting-port-to-var) #view .hd-pinrow:hover .hd-pin,
+body.hd-connecting:not(.hd-connecting-var-to-algorithm):not(.hd-connecting-algorithm-to-var):not(.hd-connecting-var-to-port):not(.hd-connecting-port-to-var) #view .hd-pinrow:hover .hd-border-pin {
+  fill: var(--accent);
+}
+body.hd-connecting-var-to-algorithm #view .hd-algorithm-pin[data-pin-owner="local"],
+body.hd-connecting-var-to-algorithm #view .hd-algorithm-pin[data-pin-owner="inst"][data-pin-side="in"],
+body.hd-connecting-var-to-algorithm #view .hd-algorithm-pin[data-pin-owner="inst"][data-pin-side="io"],
+body.hd-connecting-algorithm-to-var #view .hd-algorithm-pin[data-pin-owner="inst"][data-pin-side="out"],
+body.hd-connecting-algorithm-to-var #view .hd-algorithm-pin[data-pin-owner="inst"][data-pin-side="io"],
+body.hd-connecting-algorithm-to-var #view .hd-algorithm-pin[data-pin-owner="local"],
+body.hd-connecting-var-to-port #view .hd-algorithm-pin[data-pin-owner="local"],
+body.hd-connecting-var-to-port #view .hd-algorithm-pin[data-pin-owner="port"][data-pin-side="in"],
+body.hd-connecting-var-to-port #view .hd-algorithm-pin[data-pin-owner="port"][data-pin-side="io"],
+body.hd-connecting-port-to-var #view .hd-algorithm-pin[data-pin-owner="port"][data-pin-side="out"],
+body.hd-connecting-port-to-var #view .hd-algorithm-pin[data-pin-owner="port"][data-pin-side="io"],
+body.hd-connecting-port-to-var #view .hd-algorithm-pin[data-pin-owner="local"] {
+  cursor: crosshair;
+}
+body.hd-connecting-var-to-algorithm #view .hd-algorithm-pin[data-pin-owner="local"]:hover .hd-pin,
+body.hd-connecting-var-to-algorithm #view .hd-algorithm-pin[data-pin-owner="inst"][data-pin-side="in"]:hover .hd-pin,
+body.hd-connecting-var-to-algorithm #view .hd-algorithm-pin[data-pin-owner="inst"][data-pin-side="io"]:hover .hd-pin,
+body.hd-connecting-algorithm-to-var #view .hd-algorithm-pin[data-pin-owner="inst"][data-pin-side="out"]:hover .hd-pin,
+body.hd-connecting-algorithm-to-var #view .hd-algorithm-pin[data-pin-owner="inst"][data-pin-side="io"]:hover .hd-pin,
+body.hd-connecting-algorithm-to-var #view .hd-algorithm-pin[data-pin-owner="local"]:hover .hd-pin,
+body.hd-connecting-var-to-port #view .hd-algorithm-pin[data-pin-owner="local"]:hover .hd-pin,
+body.hd-connecting-var-to-port #view .hd-algorithm-pin[data-pin-owner="port"][data-pin-side="in"]:hover .hd-pin,
+body.hd-connecting-var-to-port #view .hd-algorithm-pin[data-pin-owner="port"][data-pin-side="io"]:hover .hd-pin,
+body.hd-connecting-port-to-var #view .hd-algorithm-pin[data-pin-owner="port"][data-pin-side="out"]:hover .hd-pin,
+body.hd-connecting-port-to-var #view .hd-algorithm-pin[data-pin-owner="port"][data-pin-side="io"]:hover .hd-pin,
+body.hd-connecting-port-to-var #view .hd-algorithm-pin[data-pin-owner="local"]:hover .hd-pin {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+#view .hd-pin-pending .hd-pin,
+#view .hd-pin-pending .hd-border-pin {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+#hdConnect.active,
+#hdConnectVarToAlg.active,
+#hdConnectAlgToVar.active,
+#hdConnectVarToPort.active,
+#hdConnectPortToVar.active {
+  background: var(--accent);
+  color: #fff;
+}
+
+#bar #eccStepName, #bar #eccTarget { width: 105px; }
+#bar #eccCondition { width: 145px; }
+#bar #eccAlgorithm { width: 125px; }
+#bar #eccEvents { width: 155px; }
+
+svg .hd-ecc-action-hit {
+  fill: transparent;
+  cursor: pointer;
+}
+svg g[data-line].sel > .hd-ecc-action-hit {
+  fill: var(--accent);
+  fill-opacity: 0.18;
+  stroke: var(--accent);
+  stroke-width: 1;
+}
+svg g[data-line]:hover > .hd-ecc-action-hit {
+  fill: var(--accent);
+  fill-opacity: 0.1;
+}
+
+/* A whole top-level block (RUNG, CHART, DIAGRAM, LOOP, BASIC, COMPOSITE, SERVICE) lit up
+   when its keyword line is selected in the text. */
+svg .bframe {
+  fill: none;
+  stroke: none;
+  pointer-events: none;
+}
+svg .bframe.sel {
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  fill: var(--accent);
+  fill-opacity: 0.06;
+}
+
+/* One FOR row of an SFC action box, lit up when its FOR line is selected in the text; the
+   pin label (instance.pin) of a SCOPE box is lit up when its SCOPE line is selected. */
+/* Selecting an ACTION highlights the actual boxes and their labels, not just the transparent
+   hit-area behind them. Each SCOPE belonging to the ACTION is rendered in its own <g>. */
+svg g[data-action-line].sel > .hit {
+  fill: transparent;
+  stroke: none;
+}
+svg g[data-action-line].sel > .bx {
+  fill: var(--accent);
+  fill-opacity: 0.12;
+  stroke: var(--accent);
+  stroke-width: 2.2;
+}
+svg g[data-action-line].sel > text {
+  fill: var(--accent);
+}
+svg .forrow,
+svg .scoperow {
+  fill: transparent;
+  pointer-events: none;
+}
+svg .forrow.sel,
+svg .scoperow.sel {
+  fill: var(--accent);
+  fill-opacity: 0.4;
+  stroke: var(--accent);
+  stroke-width: 1.2;
+}
+
+/* The WITH association of a BASIC block (the drawing of a CONNECT line). */
+svg .hd-assoc-hit {
+  stroke: transparent;
+  stroke-width: 10;
+  pointer-events: stroke;
+  cursor: pointer;
+}
+svg .hd-assoc.sel .hd-with {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+svg .hd-assoc.sel .hd-with-box {
+  stroke: var(--accent);
+  fill: var(--accent);
+}
+
+/* A selected ECC transition: its arrow, arrowhead and condition. */
+/* A selected ECC step is lit up by its outline, not by a filled box. */
+svg g[data-line].sel > .hd-ecc-state-hit {
+  fill: transparent;
+  stroke: none;
+}
+svg g[data-line].sel > .hd-ecc-state,
+svg g[data-line].sel > .hd-ecc-initial {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+
+svg g[data-line].sel > .hd-ecc-t {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+svg g[data-line].sel > .arrowhead {
+  fill: var(--accent);
+}
+svg g[data-line].sel > .hd-ecc-cond {
+  fill: var(--accent);
+}
+
+/* Adapter bundles: several wires drawn as one plug/socket connection (orange) */
+svg .hd-adapter-wire {
+  stroke: var(--adapter, #e8850c);
+}
+svg .hd-adapter-glyph {
+  stroke: var(--adapter, #e8850c);
+  stroke-width: 1.8;
+}
+svg .hd-adapter-glyph.hd-plug,
+svg .hd-adapter-prong {
+  fill: var(--adapter, #e8850c);
+}
+svg .hd-adapter-glyph.hd-socket {
+  fill: var(--bg);
+}
+svg .hd-adapter-slot {
+  fill: var(--adapter, #e8850c);
+  stroke: none;
+}
+svg .hd-route-handle.hd-adapter-route-handle {
+  stroke: var(--adapter, #e8850c);
+}
+svg .hd-wire-group.selected .hd-wire.hd-adapter-wire {
+  stroke: #ffb347;
+  stroke-width: 3.6;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 3px #ffa733);
+}
+svg .hd-bundle-wire .hd-wire {
+  stroke-width: 2.6;
+}
+/* the wires of an expanded bundle keep a faint orange halo, so the bundle stays recognisable */
+svg .hd-in-bundle .hd-wire {
+  filter: drop-shadow(0 0 2.5px var(--adapter, #e8850c));
+}
+svg .hd-instance.hd-picked .hd-body {
+  stroke: var(--accent);
+  stroke-width: 2.2;
+  stroke-dasharray: none;
+}
+body.hd-connecting #view .hd-pinrow.hd-bundle-pin {
+  cursor: not-allowed;
+}
+
+/* ---------- variable table: a drawer above the diagram ---------- */
+#vartable {
+  position: relative;
+  flex: 0 0 auto;
+  z-index: 4;
+}
+.vt-panel {
+  max-height: min(320px, 45vh);
+  overflow: auto;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 6px 12px -8px rgba(0, 0, 0, 0.45);
+}
+.vt-selection-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--panel) 88%, var(--bg));
+}
+.vt-selection-hint {
+  color: var(--muted);
+  font-size: 11px;
+}
+.vt-delete-selected {
+  padding: 3px 8px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--fg);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.vt-delete-selected:hover:not(:disabled) {
+  border-color: var(--err);
+  color: var(--err);
+}
+.vt-delete-selected:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.vt-panel[hidden] {
+  display: none;
+}
+/* The lids: small adjacent tabs that hang from the lower edge of the drawer, centred as a group. */
+.vt-lids {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  z-index: 1;
+}
+.vt-lid {
+  position: relative;
+  top: auto;
+  left: auto;
+  transform: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 21px;
+  padding: 0 10px;
+  font-size: 11px;
+  line-height: 1;
+  color: var(--muted);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 8px 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.vt-lid:hover,
+.vt-lid:focus-visible {
+  color: var(--fg);
+  border-color: var(--accent);
+}
+.vt-grip {
+  width: 10px;
+  height: 7px;
+  border-top: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  position: relative;
+}
+.vt-grip::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 2px;
+  border-top: 1.5px solid currentColor;
+}
+.vt-count {
+  min-width: 14px;
+  padding: 1px 4px;
+  border-radius: 8px;
+  text-align: center;
+  background: color-mix(in srgb, var(--accent) 18%, var(--panel));
+  color: var(--fg);
+}
+.vt-chevron {
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  transition: transform 0.15s;
+}
+#vartable.open #vtLid .vt-chevron,
+#vartable.events-open #eventLid .vt-chevron {
+  transform: translateY(1px) rotate(225deg);
+}
+/* Fill editor: the open drawer takes the whole graphical pane, so every row is in view. */
+.vt-toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.vt-fill-toggle {
+  padding: 3px 8px;
+  font: inherit;
+  font-size: 11px;
+  color: var(--fg);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.vt-fill-toggle:hover,
+.vt-fill-toggle:focus-visible,
+.vt-fill-toggle[aria-pressed='true'] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+#vartable.table-fill {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+#vartable.table-fill .vt-panel:not([hidden]) {
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
+  /* room for the lids, which sit on the bottom edge while the table fills the pane */
+  padding-bottom: 28px;
+}
+#vartable.table-fill .vt-lids {
+  top: auto;
+  bottom: 0;
+}
+#vartable.table-fill .vt-lid {
+  border-top: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: 8px 8px 0 0;
+}
+#viewpane.table-fill-pane #view {
+  display: none;
+}
+body:not(.hd-mode) #eventPanel {
+  display: none !important;
+}
+.event-table .vt-scope .vt-add + .vt-add {
+  margin-left: 4px;
+}
+
+.vt-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  table-layout: fixed;
+}
+.vt-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 5px 6px;
+  text-align: left;
+  font-weight: 600;
+  font-size: 11px;
+  color: var(--muted);
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.vt-table td {
+  padding: 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+.vt-c-n {
+  width: 34px;
+  text-align: right;
+  padding-right: 8px !important;
+  color: var(--muted);
+  white-space: nowrap;
+}
+#vartable .vt-c-n {
+  width: 54px;
+}
+#vartable .vt-row-grip {
+  display: inline-block;
+  width: 15px;
+  margin-right: 5px;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  font: inherit;
+  line-height: 1;
+  cursor: grab;
+  text-align: center;
+  user-select: none;
+  touch-action: none;
+}
+#vartable .vt-row-grip:hover,
+#vartable .vt-row-grip:focus-visible {
+  color: var(--fg);
+  outline: 1px solid var(--line);
+  border-radius: 3px;
+}
+#vartable .vt-row-grip:active {
+  cursor: grabbing;
+}
+.vt-row-number {
+  display: inline-block;
+  min-width: 13px;
+}
+.vt-sorting {
+  user-select: none;
+}
+.vt-sorting tr.vt-row td {
+  transition: transform 140ms ease-out;
+}
+.vt-sorting tr.vt-row.vt-row-dragging td {
+  position: relative;
+  z-index: 3;
+  transition: none;
+  background: var(--panel);
+  cursor: grabbing;
+  box-shadow: 0 6px 14px color-mix(in srgb, var(--fg) 22%, transparent);
+}
+/* Event row numbers start at the left edge of their column for easier scanning. */
+.event-table .vt-c-n {
+  text-align: left;
+  padding-left: 8px !important;
+  padding-right: 0 !important;
+}
+.vt-h-name,
+.vt-c-name {
+  width: 17%;
+}
+.vt-h-kind,
+.vt-c-kind {
+  width: 12%;
+}
+.vt-h-type,
+.vt-c-type {
+  width: 15%;
+}
+.vt-h-address,
+.vt-c-address {
+  width: 11%;
+}
+.vt-h-init,
+.vt-c-init {
+  width: 13%;
+}
+.vt-h-retain,
+.vt-c-retain,
+.vt-h-persistent,
+.vt-c-persistent {
+  width: 72px;
+  text-align: center;
+}
+.vt-c-act {
+  width: 30px;
+  text-align: center;
+}
+.vt-expand {
+  width: 18px;
+  height: 20px;
+  margin: 0 3px 0 0;
+  padding: 0;
+  vertical-align: middle;
+  color: var(--muted);
+  font: inherit;
+  line-height: 18px;
+  text-align: center;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+}
+.vt-expand:hover,
+.vt-expand:focus-visible {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  outline: 1px solid var(--line);
+}
+/* A name cell with a fold arrow: the arrow and the name field sit on one line. */
+.vt-table td.vt-has-expand {
+  white-space: nowrap;
+}
+.vt-table td.vt-has-expand input[type='text'] {
+  display: inline-block;
+  width: calc(100% - 21px);
+  vertical-align: middle;
+}
+.vt-expand-spacer {
+  display: inline-block;
+  width: 21px;
+}
+.vt-member-name {
+  color: var(--muted);
+}
+.vt-member-static {
+  display: block;
+  padding: 4px 6px;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.vt-member-row td {
+  background: color-mix(in srgb, var(--panel) 82%, var(--bg));
+}
+.vt-member-row:focus-within td {
+  background: color-mix(in srgb, var(--use) 10%, var(--panel));
+}
+.vt-member-row .vt-c-init input[disabled] {
+  color: var(--muted);
+  cursor: not-allowed;
+}
+.vt-table input[type='text'],
+.vt-table select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 6px;
+  font: inherit;
+  font-family: ui-monospace, Consolas, Menlo, monospace;
+  color: var(--fg);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 0;
+  outline: 0;
+}
+.vt-table input[type='text']:hover,
+.vt-table select:hover {
+  background: color-mix(in srgb, var(--accent) 7%, transparent);
+}
+.vt-table input[type='text']:focus,
+.vt-table select:focus {
+  border-color: var(--accent);
+  background: var(--bg);
+}
+/* a field that does not apply (address and initial value of a block instance) */
+.vt-table input[data-unused],
+.vt-table select[data-unused] {
+  cursor: not-allowed;
+  background: color-mix(in srgb, var(--muted) 12%, transparent);
+}
+.vt-table input[data-unused]:hover,
+.vt-table select[data-unused]:hover {
+  background: color-mix(in srgb, var(--muted) 12%, transparent);
+}
+/* Retention checkboxes on VAR_IN_OUT are unavailable, like other inapplicable cells. */
+.vt-table input[type='checkbox'][data-unused],
+.vt-table input[type='checkbox'][data-unused]:hover {
+  cursor: not-allowed;
+}
+.vt-table input::placeholder {
+  color: var(--muted);
+  opacity: 0.6;
+}
+.vt-scope td {
+  padding: 5px 8px;
+  font-weight: 600;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  background: color-mix(in srgb, var(--accent) 8%, var(--panel));
+}
+.vt-scope-name {
+  margin-right: 12px;
+}
+.vt-add,
+.vt-del {
+  font: inherit;
+  cursor: pointer;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+}
+.vt-add {
+  padding: 1px 7px;
+  font-size: 11px;
+}
+.vt-add:hover,
+.vt-del:hover {
+  color: var(--fg);
+  border-color: var(--line);
+}
+.vt-del {
+  width: 22px;
+  line-height: 18px;
+  font-size: 15px;
+}
+.vt-del:hover {
+  color: var(--err);
+}
+.vt-none td,
+.vt-empty {
+  padding: 8px 12px !important;
+  color: var(--muted);
+  font-style: italic;
+}
+/* while the text does not parse the table is a read-only picture of the last good state */
+#vartable.stale .vt-panel,
+.vt-panel.stale {
+  opacity: 0.55;
+}
+
+/* the selected variable or event: every diagram element that uses it, apart from the selection */
+svg g.usevar,
+svg g.useevent {
+  filter: drop-shadow(0 0 2.5px var(--use)) drop-shadow(0 0 1px var(--use));
+}
+svg g.usevar > .hit,
+svg g.useevent > .hit {
+  fill: var(--use);
+  fill-opacity: 0.2;
+  stroke: var(--use);
+  stroke-width: 1.2;
+}
+svg g.usevar > .hd-algorithm-card,
+svg g.useevent > .hd-algorithm-card {
+  stroke: var(--use);
+  stroke-width: 2.2;
+}
+svg .hd-wire-group.usevar .hd-wire,
+svg .hd-wire-group.useevent .hd-wire {
+  stroke: var(--use);
+  stroke-width: 3.2;
+}
+.vt-row:focus-within td,
+.vt-row.vt-row-caret-selected td {
+  background: color-mix(in srgb, var(--use) 14%, var(--panel));
+}
+.vt-row:focus-within td:first-child,
+.vt-row.vt-row-caret-selected td:first-child {
+  box-shadow: inset 3px 0 0 var(--use);
+}
+.vt-row.vt-row-multiselected td {
+  /* Ctrl multi-selection keeps the same orange table emphasis as caret selection. */
+  background: color-mix(in srgb, var(--use) 14%, var(--panel));
+}
+.vt-row.vt-row-multiselected td:first-child {
+  box-shadow: inset 3px 0 0 var(--use);
+}
+
+/* ---- Project File mode (project.iec): visibility is controlled by the project AST.
+   IEC 61131 CONFIGURATION shows the shared global-variable table; IEC 61499 SYSTEM hides it. ---- */
+svg.pj-svg text {
+  font:
+    10.5px ui-monospace,
+    Consolas,
+    Menlo,
+    monospace;
+  fill: var(--muted);
+  pointer-events: none;
+}
+svg.pj-svg text.pj-t {
+  font:
+    700 12px ui-monospace,
+    Consolas,
+    Menlo,
+    monospace;
+  fill: var(--fg);
+}
+svg.pj-svg text.pj-chiptext {
+  fill: var(--fg);
+}
+svg.pj-svg .pj {
+  cursor: pointer;
+  pointer-events: auto;
+}
+/* Resource frames are layout containers, not click targets. Their selectable name handle and
+   their child task/program cards opt back in, so clicks reach the intended inner element. */
+svg.pj-svg .pj-resource-wrap {
+  pointer-events: none;
+}
+svg.pj-svg .pj-resource-wrap > .pj {
+  pointer-events: auto;
+}
+/* IEC 61499 DEVICE and device-RESOURCE frames are layout-only. Their title handles and
+   application/MAP children remain independent click targets, never the surrounding boxes. */
+svg.pj-svg .pj-device-wrap,
+svg.pj-svg .pj-device-resource-wrap {
+  pointer-events: none;
+}
+svg.pj-svg .pj-device-wrap > .pj-device-title,
+svg.pj-svg .pj-device-resource-wrap > .pj,
+svg.pj-svg .pj-app-wrap > .pj {
+  pointer-events: auto;
+}
+/* Application chips are also layout wrappers. Their title and MAP rows are independent targets. */
+svg.pj-svg .pj-app-wrap {
+  pointer-events: none;
+}
+svg.pj-svg .pj-app-title:hover > .pj-app-title-hit {
+  fill: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+svg.pj-svg .pj-app-title:hover > .pj-app-title-text,
+svg.pj-svg .pj-app-title.sel > .pj-app-title-text {
+  fill: var(--accent);
+}
+svg.pj-svg .pj-app-wrap.pj-warn > .pj-chip {
+  stroke: var(--use);
+}
+svg.pj-svg .pj-app-wrap.pj-bad > .pj-chip {
+  stroke: var(--err);
+  stroke-dasharray: 4 3;
+}
+svg.pj-svg .pj-app-wrap.app-selected > .pj-chip {
+  stroke: var(--accent);
+  stroke-width: 3.4;
+  stroke-dasharray: none;
+}
+svg.pj-svg .pj-device-title:hover > .pj-device-title-hit,
+svg.pj-svg .pj-device-resource-title:hover > .pj-device-resource-title-hit {
+  fill: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+svg.pj-svg .pj-device-title:hover > .pj-device-title-text,
+svg.pj-svg .pj-device-title.sel > .pj-device-title-text,
+svg.pj-svg .pj-device-resource-title:hover > .pj-device-resource-title-text,
+svg.pj-svg .pj-device-resource-title.sel > .pj-device-resource-title-text {
+  fill: var(--accent);
+}
+svg.pj-svg .pj-device-wrap.pj-warn > .pj-device-frame {
+  stroke: var(--use);
+}
+svg.pj-svg .pj-device-wrap.pj-bad > .pj-device-frame {
+  stroke: var(--err);
+  stroke-dasharray: 4 3;
+}
+svg.pj-svg .pj-device-resource-wrap.pj-warn > .pj-resblock {
+  stroke: var(--use);
+}
+svg.pj-svg .pj-device-resource-wrap.pj-bad > .pj-resblock {
+  stroke: var(--err);
+  stroke-dasharray: 4 3;
+}
+svg.pj-svg .pj-device-wrap.device-selected > .pj-device-frame {
+  stroke: var(--accent);
+  stroke-width: 3.4;
+  stroke-dasharray: none;
+}
+svg.pj-svg .pj-device-resource-wrap.device-resource-selected > .pj-resblock {
+  stroke: var(--accent);
+  stroke-width: 3.4;
+  stroke-dasharray: none;
+}
+svg.pj-svg .pj-resource-title:hover > .pj-resource-title-hit {
+  fill: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+svg.pj-svg .pj-resource-title:hover > .pj-resource-name {
+  fill: var(--accent);
+}
+svg.pj-svg .pj-resource-wrap.pj-warn > .pj-resource-frame {
+  stroke: var(--use);
+}
+svg.pj-svg .pj-resource-wrap.pj-bad > .pj-resource-frame {
+  stroke: var(--err);
+  stroke-dasharray: 4 3;
+}
+svg.pj-svg .pj-root {
+  pointer-events: none;
+}
+svg.pj-svg .pj-root-title {
+  pointer-events: auto;
+}
+svg.pj-svg .pj-title-hit {
+  fill: transparent;
+  stroke: none;
+  pointer-events: all;
+}
+svg.pj-svg .pj-root-title:hover > .pj-title-hit {
+  fill: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+svg.pj-svg .pj-root-title:hover > .pj-root-title-text {
+  fill: var(--accent);
+}
+svg.pj-svg .pj-box {
+  fill: var(--panel);
+  stroke: var(--wire);
+  stroke-width: 1.3;
+}
+svg.pj-svg .pj-frame {
+  fill: color-mix(in srgb, var(--bg) 60%, var(--panel));
+  stroke: var(--wire);
+  stroke-width: 3;
+}
+svg.pj-svg .pj-device {
+  fill: color-mix(in srgb, var(--bg) 60%, var(--panel));
+  stroke: var(--wire);
+  stroke-width: 2.4;
+}
+svg.pj-svg .pj-resblock {
+  fill: var(--panel);
+  stroke: var(--wire);
+  stroke-width: 1.6;
+}
+svg.pj-svg .pj-line,
+svg.pj-svg .pj-link {
+  stroke: var(--wire);
+  stroke-width: 1.4;
+  fill: none;
+}
+svg.pj-svg .pj-link {
+  stroke-width: 2;
+}
+svg.pj-svg .pj-linkhit {
+  stroke: transparent;
+  stroke-width: 12;
+  fill: none;
+  pointer-events: stroke;
+}
+svg.pj-svg path.pj-link {
+  fill: none;
+}
+svg.pj-svg .pj-fb {
+  fill: var(--panel);
+  stroke: var(--line);
+  stroke-width: 1;
+}
+svg.pj-svg .pj-derived .pj-dot {
+  fill: var(--wire);
+}
+svg.pj-svg .pj-labels {
+  pointer-events: none;
+}
+svg.pj-svg .pj-pill {
+  fill: color-mix(in srgb, var(--bg) 60%, var(--panel));
+  stroke: none;
+}
+svg.pj-svg .pj-dot {
+  fill: var(--wire);
+}
+svg.pj-svg .pj-span {
+  stroke-width: 2;
+  stroke-dasharray: 5 4;
+  opacity: 0.8;
+  pointer-events: none;
+}
+svg.pj-svg .pj-glob {
+  fill: transparent;
+  stroke: none;
+}
+svg.pj-svg .pj-chip {
+  stroke-width: 1.6;
+}
+svg.pj-svg .pj-loose {
+  stroke-dasharray: 4 3;
+}
+svg.pj-svg .pj-unknown {
+  stroke: var(--err);
+  stroke-dasharray: 3 3;
+}
+svg.pj-svg .pj-app-0 { stroke: #1f6feb; fill: color-mix(in srgb, #1f6feb 16%, var(--panel)); }
+svg.pj-svg .pj-app-1 { stroke: #d97706; fill: color-mix(in srgb, #d97706 18%, var(--panel)); }
+svg.pj-svg .pj-app-2 { stroke: #2e9d4f; fill: color-mix(in srgb, #2e9d4f 18%, var(--panel)); }
+svg.pj-svg .pj-app-3 { stroke: #9b51e0; fill: color-mix(in srgb, #9b51e0 16%, var(--panel)); }
+svg.pj-svg .pj-app-4 { stroke: #d6336c; fill: color-mix(in srgb, #d6336c 16%, var(--panel)); }
+svg.pj-svg .pj-app-5 { stroke: #0f9fb0; fill: color-mix(in srgb, #0f9fb0 18%, var(--panel)); }
+svg.pj-svg line.pj-span.pj-app-0 { stroke: #1f6feb; }
+svg.pj-svg line.pj-span.pj-app-1 { stroke: #d97706; }
+svg.pj-svg line.pj-span.pj-app-2 { stroke: #2e9d4f; }
+svg.pj-svg line.pj-span.pj-app-3 { stroke: #9b51e0; }
+svg.pj-svg line.pj-span.pj-app-4 { stroke: #d6336c; }
+svg.pj-svg line.pj-span.pj-app-5 { stroke: #0f9fb0; }
+svg.pj-svg .pj:not(.pj-root):hover > .pj-box {
+  stroke: var(--accent);
+}
+svg.pj-svg .pj.pj-warn > .pj-box {
+  stroke: var(--use);
+}
+svg.pj-svg .pj.pj-bad > .pj-box {
+  stroke: var(--err);
+  stroke-dasharray: 4 3;
+}
+svg.pj-svg .pj.sel > .pj-box {
+  stroke: var(--accent);
+  stroke-width: 3.4;
+  stroke-dasharray: none;
+}
+svg.pj-svg .pj-resource-wrap.resource-selected > .pj-resource-frame {
+  stroke: var(--accent);
+  stroke-width: 3.4;
+  stroke-dasharray: none;
+}
+svg.pj-svg .pj.sel > .pj-fb,
+svg.pj-svg .pj:hover > .pj-fb {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+svg.pj-svg .pj.sel > .pj-glob {
+  fill: var(--accent);
+  fill-opacity: 0.18;
+}
+
+/* ---------- Declaration File graphical editor ---------- */
+.declaration-view {
+  padding-top: 30px;
+}
+.decl-editor {
+  width: min(1680px, 100%);
+  margin: 0 auto;
+  display: grid;
+  gap: 16px;
+}
+.decl-page-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 4px 2px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.decl-page-heading h2 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 650;
+}
+.decl-page-heading p {
+  margin: 3px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.decl-summary {
+  flex: 0 0 auto;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--muted);
+  background: var(--panel);
+  font-size: 11px;
+}
+.decl-section-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 2px;
+}
+.decl-section-heading h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+.decl-section-heading span,
+.decl-card-hint {
+  color: var(--muted);
+  font-size: 11px;
+}
+.decl-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 600px), 1fr));
+  gap: 14px;
+  align-items: start;
+}
+.decl-card {
+  min-width: 0;
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: none;
+}
+.decl-card-head,
+.decl-card-title {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.decl-card-head {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
+}
+.decl-card-title {
+  flex: 1 1 200px;
+}
+.decl-kind {
+  flex: 0 0 auto;
+  padding: 3px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  color: var(--accent);
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+}
+.decl-type-name,
+.decl-field {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--fg);
+  font: 12px/1.35 ui-monospace, Consolas, Menlo, monospace;
+}
+.decl-type-name {
+  max-width: 290px;
+  font-size: 13px;
+  font-weight: 700;
+}
+.decl-type-name:focus,
+.decl-field:focus {
+  outline: 1px solid var(--accent);
+  border-color: var(--accent);
+}
+.decl-action {
+  flex: 0 0 auto;
+  padding: 4px 7px;
+  font-size: 11px;
+}
+.decl-action:hover {
+  border-color: var(--accent);
+}
+.decl-member-table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 11px;
+}
+.decl-member-table th {
+  padding: 5px 4px;
+  color: var(--muted);
+  text-align: left;
+  font-size: 10px;
+  font-weight: 650;
+  border-bottom: 1px solid var(--line);
+}
+.decl-member-table td {
+  padding: 4px 5px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+}
+.decl-member-table th:nth-child(1) { width: 19%; }
+.decl-member-table th:nth-child(2) { width: 63%; }
+.decl-member-table th:nth-child(3) { width: 18%; }
+.decl-member-table th:nth-child(4) { width: 36px; }
+.decl-member-actions {
+  text-align: center;
+}
+.decl-member-actions .decl-action {
+  width: 25px;
+  padding: 2px;
+  font-size: 15px;
+}
+.decl-empty-row td {
+  padding: 10px 5px;
+  color: var(--muted);
+  font-style: italic;
+}
+.decl-card-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+.decl-fields-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(110px, 0.55fr);
+  gap: 10px;
+}
+.decl-member-type-editor,
+.decl-derived-editor {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+}
+.decl-type-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  min-width: 0;
+}
+.decl-member-type-editor > .decl-field,
+.decl-member-type-editor > select {
+  width: 100%;
+}
+.decl-member-type-editor .decl-field-label,
+.decl-derived-editor .decl-field-label {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 9px;
+  font-weight: 650;
+}
+.decl-compact-field {
+  max-width: 120px;
+}
+/* STRING and ARRAY members keep everything on one row. The row wraps only when the card is
+   too narrow to show every control readably, instead of squeezing the text out of them. */
+.decl-member-type-editor.decl-member-type-editor--inline,
+.decl-member-type-editor.decl-member-type-editor--array {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.decl-member-type-editor--inline > select,
+.decl-member-type-editor--array > select {
+  width: auto;
+  flex: 1 1 110px;
+  min-width: 90px;
+}
+/* The array pull-down only ever says "array": keep it compact so the element type gets the room. */
+.decl-member-type-editor--array > select:first-child {
+  flex: 0 0 80px;
+}
+.decl-member-type-editor--array > select:last-child {
+  flex: 3 1 90px;
+}
+/* Number boxes need room for the spinner arrows plus a few digits. */
+.decl-member-type-editor--inline > .decl-compact-field,
+.decl-member-type-editor--array > .decl-compact-field {
+  width: auto;
+  max-width: none;
+  flex: 1 1 72px;
+  min-width: 72px;
+  max-width: 120px;
+}
+.decl-enum-values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+}
+.decl-enum-value-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg) 55%, var(--panel));
+}
+.decl-enum-value-row .decl-field {
+  border-color: transparent;
+  background: transparent;
+}
+.decl-enum-value-row .decl-action {
+  width: 25px;
+  padding: 2px;
+  font-size: 15px;
+}
+.decl-enum-default {
+  max-width: 260px;
+  margin-top: 10px;
+}
+.decl-field-label {
+  min-width: 0;
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 650;
+}
+.decl-fb-name {
+  font: 650 13px/1.3 ui-monospace, Consolas, Menlo, monospace;
+}
+.decl-fb-sections {
+  display: grid;
+  gap: 7px;
+}
+.decl-fb-section {
+  display: grid;
+  gap: 3px;
+  padding: 7px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--bg) 78%, var(--panel));
+  font-size: 11px;
+}
+.decl-fb-section span {
+  color: var(--muted);
+  font: 11px/1.45 ui-monospace, Consolas, Menlo, monospace;
+  overflow-wrap: anywhere;
+}
+.decl-card-hint {
+  margin: 7px 0 0;
+}
+.decl-empty {
+  grid-column: 1 / -1;
+  padding: 18px;
+  border: 1px dashed var(--line);
+  border-radius: 9px;
+  color: var(--muted);
+  text-align: center;
+}
+.decl-empty strong {
+  display: block;
+  color: var(--fg);
+  font-size: 13px;
+}
+.decl-empty p {
+  margin: 5px 0 0;
+  font-size: 12px;
+}
+.decl-guidance {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--accent) 4%, var(--panel));
+  font-size: 11px;
+}
+.decl-guidance span {
+  color: var(--muted);
+}
+.declaration-stale .decl-editor {
+  opacity: 0.55;
+}
+@media (max-width: 620px) {
+  .decl-page-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .decl-fields-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .decl-card-head {
+    align-items: flex-start;
+  }
+  .decl-type-name {
+    max-width: 100%;
+  }
+  .decl-type-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .decl-member-table th:nth-child(1) { width: 24%; }
+  .decl-member-table th:nth-child(2) { width: 54%; }
+  .decl-member-table th:nth-child(3) { width: 22%; }
+}
+
+
+/* Source-line selection in declaration-file mode: link the text caret to its visual declaration. */
+.decl-card.decl-source-selected {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 5%, var(--panel));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent);
+}
+.decl-member-row.decl-line-selected td,
+.decl-enum-value-row.decl-line-selected,
+.decl-enum-default.decl-line-selected,
+.decl-fb-section.decl-line-selected,
+.decl-fb-variable.decl-line-selected {
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+}
+.decl-member-row.decl-line-selected td:first-child,
+.decl-enum-value-row.decl-line-selected,
+.decl-enum-default.decl-line-selected,
+.decl-fb-section.decl-line-selected,
+.decl-fb-variable.decl-line-selected {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.decl-fb-variable {
+  display: block;
+  padding: 2px 4px;
+  border-radius: 3px;
+}
+.vt-row.decl-source-selected td,
+.vt-scope.decl-source-selected td {
+  background: color-mix(in srgb, var(--accent) 14%, var(--panel));
+}
+.vt-row.decl-source-selected td:first-child,
+.vt-scope.decl-source-selected td:first-child {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* IEC 61131 task/resource/program cards: lead with execution meaning, not raw parameter lines. */
+svg.pj-svg .pj-resource-frame {
+  fill: color-mix(in srgb, var(--bg) 74%, var(--panel));
+  stroke: color-mix(in srgb, var(--wire) 72%, var(--line));
+  stroke-width: 1.6;
+}
+svg.pj-svg .pj-resource-name {
+  fill: var(--fg);
+  font: 700 15px/1 ui-monospace, Consolas, Menlo, monospace;
+}
+svg.pj-svg .pj-eyebrow {
+  fill: var(--muted);
+  font: 700 8.5px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.075em;
+}
+svg.pj-svg .pj-target-badge {
+  fill: color-mix(in srgb, #22c55e 16%, var(--panel));
+  stroke: color-mix(in srgb, #22c55e 45%, var(--line));
+  stroke-width: 0.8;
+}
+svg.pj-svg .pj-target-text {
+  fill: #22c55e;
+  font: 650 9px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.025em;
+}
+svg.pj-svg .pj-task-card {
+  fill: color-mix(in srgb, var(--accent) 4%, var(--panel));
+  stroke: color-mix(in srgb, var(--accent) 30%, var(--wire));
+  stroke-width: 1.45;
+}
+svg.pj-svg .pj-mode-badge {
+  fill: color-mix(in srgb, var(--accent) 12%, var(--panel));
+  stroke: color-mix(in srgb, var(--accent) 34%, var(--line));
+  stroke-width: 0.7;
+}
+svg.pj-svg .pj-mode-text {
+  fill: var(--accent);
+  font: 700 7px/1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.045em;
+}
+svg.pj-svg .pj-metric {
+  fill: var(--fg);
+  font: 700 17px/1 ui-monospace, Consolas, Menlo, monospace;
+}
+svg.pj-svg .pj-detail {
+  fill: var(--muted);
+  font: 600 8.5px/1 ui-monospace, Consolas, Menlo, monospace;
+}
+svg.pj-svg .pj-prog {
+  fill: var(--panel);
+  stroke: var(--line);
+  stroke-width: 1.15;
+}
+svg.pj-svg .pj-instance-name {
+  font-size: 11px;
+}
+svg.pj-svg .pj-program-type {
+  font-size: 9px;
+}
+svg.pj-svg .pj-order {
+  fill: var(--muted);
+  font: 600 9px/1 ui-monospace, Consolas, Menlo, monospace;
+}
+svg.pj-svg .pj-background-badge {
+  fill: color-mix(in srgb, var(--line) 35%, var(--panel));
+  stroke: var(--line);
+  stroke-width: 0.7;
+}
+svg.pj-svg .pj-background-text {
+  fill: var(--muted);
+  font-size: 8px;
+}
+svg.pj-svg .pj-line {
+  stroke-width: 1.1;
+  opacity: 0.62;
+}
+/* The task-to-program connector is a selectable wire with a wider invisible hit area. */
+svg.pj-svg .pj-linehit {
+  stroke: transparent;
+  stroke-width: 12;
+  fill: none;
+  pointer-events: stroke;
+}
+svg.pj-svg .pj-wire:hover > .pj-line,
+svg.pj-svg .pj-wire.sel > .pj-line {
+  stroke: var(--accent);
+  stroke-width: 2.4;
+  opacity: 1;
+}
+
+/* ---- The old button bar is a hidden command layer; the floating toolbar replaces it ---- */
+#bar,
+#saveFile,
+#del,
+#undo,
+#redo,
+#fmt {
+  display: none !important;
+}
+.ft-strip {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 35%);
+}
+.ft-tool {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 9px;
+}
+.ft-tool:hover,
+.ft-item:hover,
+.ft-chip:hover,
+.ft-tile:hover {
+  border-color: var(--accent);
+}
+.ft-tool.ft-on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, var(--bg));
+}
+.ft-off {
+  opacity: 0.4;
+}
+.ft-small {
+  width: 30px;
+  height: 30px;
+}
+.ft-viewopts {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  z-index: 20;
+  display: flex;
+  gap: 6px;
+}
+.ft-fmt {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  left: auto;
+  z-index: 5;
+  width: 30px;
+  height: 30px;
+  opacity: 0.85;
+}
+.ft-pop {
+  position: absolute;
+  right: 66px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 31;
+  width: 320px;
+  max-height: 70%;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  box-shadow: 0 8px 28px rgb(0 0 0 / 40%);
+}
+.ft-pop.ft-context {
+  transform: none;
+  width: auto;
+  max-width: 90%;
+  padding: 6px;
+}
+.ft-pop input,
+.ft-pop select,
+.ft-rename {
+  font: inherit;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  min-width: 0;
+}
+.ft-list,
+.ft-checks {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ft-group {
+  margin-top: 6px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.ft-empty {
+  color: var(--muted);
+  font-size: 12px;
+}
+.ft-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+.ft-item {
+  text-align: left;
+  flex: 1 1 auto;
+}
+.ft-field {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  flex: 1 1 100%;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ft-field input[type='text'],
+.ft-field select {
+  flex: 1;
+}
+.ft-check {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+}
+.ft-shared {
+  display: flex;
+  gap: 4px;
+}
+.ft-shared input {
+  flex: 1;
+}
+.ft-ctxbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ft-chip {
+  padding: 3px 9px;
+  font-size: 12px;
+}
+.ft-rename {
+  position: fixed;
+  z-index: 100;
+  width: 180px;
+  border-color: var(--accent);
+}
+.ft-chooser {
+  position: absolute;
+  inset: 0;
+  z-index: 15;
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+}
+.ft-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 190px;
+  padding: 26px 16px;
+  text-align: center;
+}
+.ft-choice strong {
+  font-size: 18px;
+}
+.ft-choice span {
+  color: var(--muted);
+  font-size: 12px;
+}
+.ft-dock {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+  width: min(560px, 90%);
+  padding: 12px;
+  border: 2px dashed var(--line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+}
+.ft-dock input {
+  font: inherit;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+}
+.ft-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+.decl-trash {
+  font-size: 13px;
+  padding: 3px 6px;
+}
+
+/* ---- drag to reorder ---- */
+.reorder-line {
+  position: absolute;
+  z-index: 40;
+  border-radius: 2px;
+  background: var(--accent);
+  pointer-events: none;
+}
+body.reordering {
+  user-select: none;
+  cursor: grabbing;
+}
+svg .bframe.reorder-source {
+  fill: var(--accent);
+  fill-opacity: 0.12;
+  stroke: var(--accent);
+  stroke-dasharray: 6 4;
+}
+.decl-card.reorder-source {
+  position: relative;
+  z-index: 50;
+  opacity: 0.75;
+  box-shadow: 0 10px 28px rgb(0 0 0 / 45%);
+}
+.decl-card-head {
+  cursor: grab;
+}
+#view g.rt,
+#view svg > g[data-line] {
+  cursor: grab;
+}
+#view .pj.reorder-target {
+  outline: 2px solid var(--accent);
+}
+
+/* ---- ladder connection nodes ---- */
+#view .ld-node {
+  opacity: 0;
+  pointer-events: none;
+  cursor: pointer;
+  transition: opacity 0.12s;
+}
+#view.nodes-visible .ld-node,
+#view.nodes-held .ld-node {
+  opacity: 1;
+  pointer-events: all;
+}
+.ld-node-hit {
+  fill: transparent;
+}
+.ld-node-dot {
+  fill: #3b82f6;
+  stroke: #bfdbfe;
+  stroke-width: 1.5;
+}
+.ld-node:hover .ld-node-dot,
+.ld-node.node-target .ld-node-dot {
+  fill: #60a5fa;
+  stroke: #fff;
+}
+.ld-node.sel .ld-node-dot {
+  fill: #1d4ed8;
+  stroke: #fff;
+  stroke-width: 2.5;
+}
+.ld-node.sel {
+  opacity: 1;
+  pointer-events: all;
+}
+.ld-node.node-target .ld-node-dot {
+  r: 7;
+}
+#view g.node-source {
+  opacity: 0.45;
+}
+#view.nodes-held {
+  user-select: none;
+}
+
+/* ---- project connection points ---- */
+svg.pj-svg .pj-background-card {
+  fill: color-mix(in srgb, var(--line) 28%, var(--panel));
+  stroke: var(--muted);
+  stroke-width: 1.15;
+  stroke-dasharray: 5 3;
+}
+svg.pj-svg .pj-background-text {
+  fill: var(--muted);
+  font-size: 11px;
+}
+svg.pj-svg .pj-background-note {
+  fill: var(--muted);
+  font: 600 10px/1 ui-monospace, Consolas, Menlo, monospace;
+}
+svg.pj-svg .pj-bg-line {
+  stroke: var(--muted);
+  stroke-dasharray: 4 3;
+}
+svg.pj-svg .pj-port {
+  cursor: crosshair;
+}
+svg.pj-svg .pj-port-hit {
+  fill: transparent;
+}
+svg.pj-svg .pj-port-dot {
+  fill: #3b82f6;
+  stroke: #bfdbfe;
+  stroke-width: 1.5;
+}
+#view.connecting .pj-port-dot {
+  fill: #60a5fa;
+}
+svg.pj-svg .pj-port:hover .pj-port-dot,
+svg.pj-svg .pj-port.pending .pj-port-dot {
+  fill: #1d4ed8;
+  stroke: #fff;
+  stroke-width: 2.5;
+}
+svg.pj-svg .pj-port.can-connect .pj-port-dot {
+  stroke: #22c55e;
+  stroke-width: 2.5;
+}
+
+.ft-pintip {
+  position: fixed;
+  z-index: 60;
+  transform: translate(-50%, -100%);
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--fg);
+  background: color-mix(in srgb, var(--panel) 82%, transparent);
+  border: 1px solid var(--line);
+  opacity: 0.85;
+  pointer-events: none;
+}
+svg .ft-lockicon {
+  cursor: pointer;
+  font-size: 13px;
+  opacity: 0.7;
+}
+svg .ft-lockicon:hover {
+  opacity: 1;
+}
+
+.ft-hoverbar {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  transform: translate(-50%, -100%);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  opacity: 0;
+  transition: opacity 0.5s ease;
+}
+.ft-hoverbar.in {
+  opacity: 1;
+}
+
+svg .ft-jumpicon {
+  cursor: pointer;
+  opacity: 0.55;
+}
+svg .ft-jumpicon:hover,
+svg .ft-jumpicon.on {
+  opacity: 1;
+}
+svg .ft-jumpicon path {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.ft-pop input[type='range'] {
+  width: 100%;
+}
+
+/* pins that the selected FBD pin can be connected to */
+svg circle.pin.compat {
+  stroke: #22c55e;
+  stroke-width: 3;
+  filter: drop-shadow(0 0 3px #22c55e);
+}
+#view.fbd-connecting circle.pin {
+  cursor: crosshair;
+}
+
+/* SFC steps picked with Ctrl+click: the first is the basis (fork) or a source (sync) */
+#view g.multisel-first rect,
+#view g.multisel rect {
+  stroke: var(--accent);
+  stroke-width: 3;
+}
+#view g.multisel rect {
+  stroke-dasharray: 6 3;
+}
+
+/* SFC action rows: the variable bar, lit up slowly on hover, and the edit areas */
+svg .actvar,
+svg .actval {
+  fill: transparent;
+  cursor: text;
+}
+svg .actvar-bar {
+  fill: #3b82f6;
+  opacity: 0.18;
+  transition: opacity 0.6s ease;
+  pointer-events: none;
+}
+svg g:hover > .actvar:hover + .actvar-bar,
+svg .actvar:hover + .actvar-bar {
+  opacity: 1;
+}
+svg .actvar:hover,
+svg .actval:hover {
+  fill: color-mix(in srgb, var(--accent) 16%, transparent);
+  stroke: color-mix(in srgb, var(--accent) 55%, transparent);
+  stroke-width: 1;
+}
+
+/* the copy that follows the pointer while a block is dragged */
+#view > svg.reorder-ghost {
+  position: fixed;
+  z-index: 45;
+  margin: 0;
+  max-width: none;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0.8;
+  filter: drop-shadow(0 8px 14px rgb(0 0 0 / 45%));
+}
+/* The ghost follows the pointer: neither it nor its cloned children may capture the pointer,
+   or elementFromPoint would return the ghost instead of the drop target underneath. */
+#view > svg.reorder-ghost,
+#view > svg.reorder-ghost * {
+  pointer-events: none !important;
+}
+.reorder-ghost .ld-node,
+.reorder-ghost .ft-lockicon,
+.reorder-ghost .ft-jumpicon {
+  display: none;
+}
+#view .reorder-dim {
+  opacity: 0.3;
+}
+
+/* SFC scope label: double-click to change instance.pin */
+svg .actscope {
+  fill: transparent;
+  cursor: text;
+}
+svg .actscope:hover {
+  fill: color-mix(in srgb, var(--accent) 16%, transparent);
+  stroke: color-mix(in srgb, var(--accent) 55%, transparent);
+  stroke-width: 1;
+}
+/* The "add a type" card sits among the declaration cards */
+.decl-card-grid .ft-dock {
+  position: static;
+  transform: none;
+  width: auto;
+  min-width: 220px;
+  min-height: 140px;
+  justify-content: center;
+  background: color-mix(in srgb, var(--panel) 92%, transparent);
+}
+
+/* Declaration cards: the grabbed card follows the pointer and the others slide aside,
+   like the rows of the variable table. */
+.decl-card-grid .decl-card {
+  will-change: transform;
+}
+.decl-card.reorder-card-dragging {
+  position: relative;
+  z-index: 6;
+  opacity: 0.96;
+  box-shadow: 0 14px 30px rgb(0 0 0 / 45%);
+  transition: none;
+  cursor: grabbing;
+}
+body.reordering .decl-card {
+  cursor: grabbing;
+}
+
+/* Top-level blocks: the dragged block follows the pointer and the others slide aside. */
+#view > svg > g.reorder-block {
+  will-change: transform;
+}
+#view > svg > g.reorder-block.reorder-block-dragging {
+  filter: drop-shadow(0 10px 18px rgb(0 0 0 / 45%));
+}
+
+/* Connect mode: the boxes themselves are connection targets */
+#view.connecting .pj,
+#view.connecting .pj-background-card {
+  cursor: crosshair;
+}
+#view.connecting .pj-port-dot {
+  r: 6;
+}
+
+/* Editable project handles: a transparent hit box, highlighted on hover */
+svg.pj-svg .pj-field-hit {
+  fill: transparent;
+  cursor: text;
+}
+svg.pj-svg .pj-field-hit:hover {
+  fill: color-mix(in srgb, var(--accent) 20%, transparent);
+  stroke: color-mix(in srgb, var(--accent) 45%, transparent);
+  stroke-width: 1.2;
+}
+/* A soft halo around the text so it reads as an editable handle */
+svg.pj-svg text[data-pj-field]:hover {
+  stroke: color-mix(in srgb, var(--accent) 42%, transparent);
+  stroke-width: 5;
+  paint-order: stroke fill;
+  stroke-linejoin: round;
+}
+
+/* While dragging a project element the frames themselves accept the drop */
+#view.reorder-project .pj-device-wrap,
+#view.reorder-project .pj-device-resource-wrap,
+#view.reorder-project .pj-app-wrap {
+  pointer-events: all;
+}
+#view.reorder-project .pj-device-resource-wrap:hover > .pj-resblock,
+#view.reorder-project .pj-device-wrap:hover > .pj-device-frame {
+  stroke: var(--accent);
+  stroke-width: 2.4;
+}
+#view .pj-device-resource-wrap.reorder-target > .pj-resblock,
+#view .pj-device-wrap.reorder-target > .pj-device-frame,
+#view .pj-app-wrap.reorder-target > .pj-chip {
+  stroke: var(--accent);
+  stroke-width: 2.6;
+}
+
+/* An application chip's body is part of its drag handle */
+svg.pj-svg .pj-app-wrap > .pj-chip {
+  pointer-events: auto;
+}

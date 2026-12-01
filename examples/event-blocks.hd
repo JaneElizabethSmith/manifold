@@ -1,0 +1,22 @@
+COMPOSITE event_blocks
+	VAR
+		event_split : e_split;
+		event_merge : e_merge;
+		event_rendezvous : e_rend;
+		event_permit : e_permit;
+		event_select : e_select;
+		event_switch : e_switch;
+		event_delay : e_delay;
+		event_restart : e_restart;
+		event_cycle : e_cycle;
+		event_train : e_train;
+		event_table : e_table;
+		event_n_table : e_n_table;
+		event_set_reset : e_sr;
+		event_reset_set : e_rs;
+		event_d_flip_flop : e_d_ff;
+		event_rising_edge : e_r_trig;
+		event_falling_edge : e_f_trig;
+		event_up_counter : e_ctu;
+	END_VAR;
+END_COMPOSITE;

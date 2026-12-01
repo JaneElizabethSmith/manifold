@@ -1,0 +1,67 @@
+PROGRAM scope_sfc
+	FUNCTION_BLOCK pid_controller_user
+		// Interface only. The application author supplies the controller implementation.
+		VAR_INPUT
+			setpoint : real;
+		END_VAR;
+		VAR_OUTPUT
+			signal : real;
+		END_VAR;
+	END_FUNCTION_BLOCK;
+
+	// In a step, SCOPE drives one pin of a function block instance, and only
+	// while that step is active. When the step ends the pin is released again.
+	// The user-defined pid_controller_user interface is declared above; its implementation is supplied by the application/runtime.
+	VAR_INPUT
+		start_pb : bool;
+		at_speed : bool;
+		stop_pb : bool;
+	END_VAR;
+
+	VAR_OUTPUT
+		motor_speed : real;
+	END_VAR;
+
+	VAR
+		pid1 : pid_controller_user;
+		speed_target : real;
+	END_VAR;
+
+	CHART scope_example
+		// Nothing is driven while idle.
+		INITIAL STEP idle
+			TRANSITION TO ramp_up WHEN start_pb;
+		END_STEP;
+
+		// While ramping, pid1.setpoint is driven to the slow target, and pid1.signal
+		// is sent to the motor. Both SCOPEs sit in one ACTION NOW and are drawn as two N boxes; each releases its pin when the step ends.
+		STEP ramp_up
+			ACTION NOW
+				SCOPE pid1 setpoint
+					FOR speed_target := 300.0;
+				END_SCOPE;
+				SCOPE pid1 signal
+					FOR motor_speed;
+				END_SCOPE;
+			END_ACTION;
+			TRANSITION TO running WHEN at_speed;
+		END_STEP;
+
+		// A different setpoint for the same pin: only one step is active, so only one
+		// SCOPE drives pid1.setpoint at a time. Plain ACTIONs and ACTIONs with SCOPEs can mix.
+		STEP running
+			ACTION NOW
+				SCOPE pid1 setpoint
+					FOR speed_target := 1500.0;
+				END_SCOPE;
+				SCOPE pid1 signal
+					FOR motor_speed;
+				END_SCOPE;
+			END_ACTION;
+			ACTION SET
+				FOR motor_speed := 0.0;
+			END_ACTION;
+			TRANSITION TO idle WHEN stop_pb;
+		END_STEP;
+	END_CHART;
+END_PROGRAM;

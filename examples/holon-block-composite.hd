@@ -1,0 +1,24 @@
+COMPOSITE holon_block_composite
+	EVENT_INPUT
+		initialization_event : manage;
+	END_EVENT;
+	EVENT_OUTPUT
+		configured_event : manage;
+	END_EVENT;
+	VAR_INPUT
+		speed : bool;
+	END_VAR;
+	VAR_OUTPUT
+		run : bool;
+	END_VAR;
+	VAR
+		implementation : holon_block_basic;
+	END_VAR;
+
+	CONNECT FROM self.initialization_event TO implementation.initialization_event;
+
+	CONNECT FROM implementation.configured_event TO self.configured_event;
+
+	CONNECT FROM self.speed TO implementation.speed;
+	CONNECT FROM implementation.run TO self.run;
+END_COMPOSITE;

@@ -1,0 +1,233 @@
+(* ====================================================================
+   Lowered form for LD, FBD and SFC - EBNF, v3
+   Same notation as readable_il.ebnf.
+   NL = a significant newline (see "Newlines" at the end).
+   ==================================================================== *)
+
+(* Sections in this order, each optional except operations *)
+lowered      = "{" , NL ,
+               [ "inputs"  , ":" , decl_list , "," , NL ] ,
+               [ "states"  , ":" , decl_list , "," , NL ] ,
+               [ "outputs" , ":" , decl_list , "," , NL ] ,
+               "operations" , ":" , "[" , NL , { operation , NL } , "]" , [ "," ] , NL ,
+               "}" ;
+
+decl_list    = "[" , [ decl_entry , { "," , decl_entry } ] , "]" ;
+decl_entry   = identifier , ":" , type , [ "at" , address ] , [ ":=" , literal ] ;
+                                                                      (* timer1:ton := T#5s, running:step := 1, start_pb:bool at %ix0.0 *)
+address      = "%" , ( "i" | "q" | "m" ) ,                            (* lower case in the lowered form *)
+               ( "*" | [ "x" | "b" | "w" | "d" | "l" ] , digits , { "." , digits } ) ;
+type         = identifier | "array" , "[" , range , { "," , range } , "]" , "of" , type ;
+range        = int_lit , ".." , int_lit ;
+
+
+(* ---------- Operations ---------- *)
+
+operation    = ternary | write | wiring | for_loop | while_loop | do_loop ;
+
+ternary      = "?" , "(" , cond_list , ")" , ":" , target_group ,
+               [ ":" , ( target_group | ternary ) ] ;                 (* a trailing ":" continues on the next line *)
+
+target_group = "(" , ( control | target , { "," , target } ) , ")" ;
+control      = "#" | "$" | "@" ;                                       (* break, continue, return *)
+target       = qualified_name , [ "'" | '"' ]                          (* x = write bool, x' = set, x" = reset *)
+             | qualified_name , "<|" , expr                            (* x <| expr = write a number or value *)
+             | expr , "|>" , qualified_name ;                          (* v |> pin = drive a function block pin *)
+
+write        = qualified_name , "<|" , expr ;                          (* unconditional write *)
+wiring       = pipe_list ;                                            (* unconditional pin wiring *)
+
+for_loop     = "<" , identifier , "," , expr , "," , expr , [ "," , expr ] , ">" , body ;
+while_loop   = "<" , "(" , expr , ")" , ">" , body ;
+do_loop      = block , "<" , "(" , expr , ")" , ">" ;
+body         = operation | block ;
+block        = "{" , NL , { operation , NL } , "}" ;
+
+
+(* ---------- Expressions (lowest precedence first) ---------- *)
+
+cond_list    = always | pipe_list ;
+always       = "..." ;                                                (* always true *)
+pipe_list    = pipe_expr , { "," , pipe_expr } ;                      (* the LAST item is the value *)
+pipe_expr    = expr , { "|>" , qualified_name } ;                     (* feed the value into a pin; value = the pin's block result *)
+
+expr         = or_expr ;
+or_expr      = xor_expr , { "|" , xor_expr } ;
+xor_expr     = and_expr , { "xor" , and_expr } ;
+and_expr     = cmp_expr , { "&" , cmp_expr } ;
+cmp_expr     = add_expr , [ cmp_op , add_expr ] ;
+cmp_op       = "=" | "!=" | ">=" | "<=" | ">" | "<" ;
+add_expr     = mul_expr , { ( "+" | "-" ) , mul_expr } ;
+mul_expr     = pow_expr , { ( "*" | "/" | "mod" ) , pow_expr } ;
+pow_expr     = unary , [ "**" , pow_expr ] ;                          (* right-associative; x ** 0.5 is the square root *)
+unary        = [ "!" | "-" ] , primary ;
+primary      = literal | edge | qualified_name | "(" , cond_list , ")" ;
+edge         = ( qualified_name | "(" , cond_list , ")" ) ,
+               ( "^" | "~" ) , qualified_name ;                        (* x^prev rising, x~prev falling; x may be an expression *)
+
+literal      = ? as in readable_il.ebnf ? ;
+qualified_name = ? as in readable_il.ebnf ? ;
+
+
+(* ====================================================================
+   Notes
+   Newlines: a newline ends an operation, except
+     - after a trailing ":"                 (chain continues)
+     - inside ( ) and inside index [ ]      (just whitespace)
+     - inside declaration lists             (just whitespace)
+   Newlines are significant in the operations list and inside { }.
+
+   Meaning of a ternary:
+     ? (c) : (x)           x = c  (bool write: true or false every scan)
+     ? (c) : (x')          if c then set x, else leave x
+     ? (c) : (x")          if c then reset x, else leave x
+     ? (c) : (x <| e)      if c then x = e, else leave x
+     ? (c1) : (A) : ? (c2) : (B) : (C)    if c1 then A, else if c2 then B, else C
+
+   Control symbols (in the target spot of a ternary):
+     #   break:    leave the innermost loop
+     $   continue: skip to the next iteration of the innermost loop
+     @   return:   leave the enclosing unit (a .st file or, later, a
+                   block body); later programs of the task still run and
+                   outputs are still written at the end of the task's scan
+     # or $ outside a loop is an error. "#" also appears in time
+     literals (T#5s); the lexer reads T# as one token.
+
+   Stateful parts are written once. When a SPLIT follows a timer, a
+   counter or a block feed, the transpiler writes that part as its own
+   line and the outputs read the block result:
+     cycle_on_off |> timer1
+     ? (timer1.Q & (!mem1 | mem3)) : (l1)
+     ? (timer1.Q & (!mem2 | mem3)) : (l2)
+   Everything up to the first stateful instruction becomes the feed;
+   everything after the split reads the block's output. Contacts and
+   edges only read, so they may be repeated.
+
+   Evaluation: left to right, no short-circuit except where a rung would
+   skip an element; a skipped timer counts as receiving false and resets.
+   |> runs on every scan in text order.
+
+   Writers: a central validator checks normalized writes from LD, FBD and
+   SFC. Multiple distinct operations writing the same variable or driving
+   the same block pin produce a warning; a chain counts as one operation.
+   The only narrow exception is exactly one SET/RST pair in the same unit:
+     SFC: SET and RST actions owned by different steps;
+     LD:  OTL and OTU operations owned by different rungs.
+   The pair is exempt only when control-flow analysis proves the owners
+   cannot execute together. For SFC, this proof includes each action's final-scan visit; non-overlapping `.X` flags alone are insufficient.
+   If that cannot be proved, the warning remains. Any
+   third writer, a same-owner pair, two SETs, two RSTs, or a cross-language
+   pair produces the ordinary warning. The exception does not alter the
+   SFC runtime rule that RST overrides other actions in a scan.
+
+   Lowering of IL instructions:
+     XIC a            -> a            XIO a        -> !a
+     XIP a            -> (a^a_p)      XIN a        -> (a~a_p)
+     OTE x            -> ? (cond) : (x)
+     OTD x            -> ? (!(cond)) : (x)
+     OTL x / OTU x    -> ? (cond) : (x') / ? (cond) : (x")
+     OTP x            -> ? ((cond)^x_p) : (x)      OTN x -> ? ((cond)~x_p) : (x)
+     a_p, x_p         hidden states made by the transpiler, one per XIP/XIN/OTP/OTN;
+                      a_p holds the previous value of a, x_p the previous rung value
+                      at that coil. The runtime copies the value in at the end of
+                      every scan.
+     MOV 100 then OTE reg -> ? (cond) : (reg <| 100)
+     JOIN ADD         -> ( branch1 + branch2 )   (SUB, MUL, DIV likewise)
+     RISING p         -> (rung value)^p     FALLING p -> (rung value)~p
+     NOT              -> !(rung value)
+     RES t            -> t"
+     TON/TOF/TP/RTO/TONR/TOFR/RTOR t -> (value |> t)   value of the expression = t.Q
+     CTU/CTD/CTUD c   -> (value |> c.CU / c.CD)    value of the expression = c.Q (CTUD: c.QU)
+     R_TRIG/F_TRIG e  -> (value |> e.CLK)         value of the expression = e.Q
+     SR/RS b          -> (value |> b.S1 / b.S)    value of the expression = b.Q1
+
+   FBD lowering: one wire per pin, ordered by the connections.
+     block( in1 := a, in2 := b );    -> (a |> block.in1), (b |> block.in2)
+     block( kp := 2.5 );             -> block.kp <| 2.5      (literal on a pin)
+     y := block.out;                 -> y <| block.out
+     a bare |> into a block means its first input pin (timers: .IN, CTU: .CU, CTD: .CD):
+       (start_pb |> timer1) = (start_pb |> timer1.IN)
+     A wire that reads a stateful block's output from the previous scan
+     carries a comment:  (delay1.out |> sum1.in2)    // previous scan
+
+   SFC lowering (parallel-capable flag model):
+     Each step has independent state:
+       step_name.X:bool   active in this scan
+       step_name.N:bool   active in the next scan
+       step_name.P:bool   was active in the previous scan
+       step_name.T:time   elapsed time since entry
+     The chart has no single step, next or prev counter. With several
+     charts, state names are qualified by the chart name.
+
+     At the start of transition processing, copy every X flag to N.
+     Transitions read only X and write N, so every decision is based on
+     the same snapshot of the active steps. A transition fires atomically:
+       - clear N on every source step;
+       - set N on every target step.
+     A fork (one source, several targets) therefore activates all targets.
+     A join (several sources) fires only when all source X flags are true;
+     it clears all source N flags and activates every target. A join may
+     also have several targets (join + fork).
+
+     Transition operations:
+       1. ordinary transitions are evaluated in their owning step's text
+          order; first true wins for that step.
+       2. top-level joins are evaluated in source-text order.
+       3. independent transitions may fire in the same scan. Transitions
+          competing for a source step must not both fire; the first true
+          transition in source-text order wins. A validator should report
+          ambiguous/conflicting transition structures.
+     Conceptual lowered operations for a fork and a join:
+       // fork: start -> left + right
+       ? (start.X & go) : (start.N", left.N', right.N')
+       // join: left_done + right_done -> finish
+       ? (left_done.X & right_done.X & ready)
+         : (left_done.N", right_done.N", finish.N')
+     Here N' sets a next-active flag and N" clears it. The actual output
+     form may express these as conditional writes to the boolean N flags.
+
+     SFC action final scan:
+       final(a) := !a.X & a.P
+       visit(a) := a.X | final(a)
+     These are derived expressions, not additional stored step flags.
+     Every action attached to a step is visited while the step is active
+     and once more during its one final scan. A transition changes N, not
+     X, so actions in the transition's firing scan still see the old X.
+     After the commit, the first scan with X=false and P=true is the final
+     scan; P is then cleared by the next commit, so it cannot repeat.
+
+     Visiting an action does not keep its ordinary output active. The
+     qualifier decides what its final visit does:
+       NOW      -> ? (a.X) : (out)                 (no final-scan drive)
+       SET      -> ? (a.X) : (out')                (no new set on final scan)
+       RST      -> ? (a.X | final(a)) : (out")    (final visit clears as cleanup)
+       PUL      -> a.X & !a.P                      (entry pulse only)
+       PUL RIS  -> a.X & !a.P                      (entry pulse only)
+       PUL FAL  -> final(a)                        (one pulse on final scan)
+       LIM T#5s -> a.X & (a.T < T#5s)              (off when step ends)
+       DEL T#2s -> a.X & (a.T >= T#2s)             (off when step ends)
+       STO DEL  -> delay runs from entry even if the step ends first;
+                   then latched on until RST
+       DEL STO  -> latched on only if the step is still active when the
+                   delay ends; then until RST
+       STO LIM  -> latched on at entry, cleared d after entry (or by RST)
+       SCOPE pin binding -> ? (a.X) : (value |> block.pin)
+                           (pin drive is not extended into the final scan)
+     The ACTION holding a SCOPE is still visited in the final scan, but
+     the SCOPE pin binding itself remains gated by a.X. Thus the final visit
+     is an evaluation/cleanup opportunity, not an
+     extension of normal step-active outputs. STO DEL retains its stated
+     qualifier-specific delayed behaviour after deactivation.
+
+     RST overrides: after all other actions have run in a scan, any target
+     with an active or final-scan RST action is forced off and its stored
+     latch is cleared. This is independent of text order and overrides
+     actions whose steps are in their final scan too. RST does not shorten
+     a LIM or SL timer; it only forces the output off while active or during
+     its final cleanup scan.
+     At commit, copy X into P (for entry/exit tests), then copy N into X.
+     The runtime updates T on entry and resets it when a step becomes
+     active after being inactive. The initial step starts active on the
+     first scan. A fork without a matching join is a warning.
+
+   ==================================================================== *)

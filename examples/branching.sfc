@@ -1,0 +1,46 @@
+PROGRAM branching
+	CHART alternative_branch
+		// Alternative branch: one of the two paths is selected.
+		INITIAL STEP S1
+			TRANSITION TO S2 WHEN t1;
+			TRANSITION TO S3 WHEN t2;
+		END_STEP;
+
+		STEP S2
+			TRANSITION TO S4 WHEN t3;
+		END_STEP;
+
+		STEP S3
+			TRANSITION TO S4 WHEN t4;
+		END_STEP;
+
+		STEP S4
+		END_STEP;
+	END_CHART;
+
+	CHART parallel_branch
+		// Parallel branch: both paths run, and the join waits for both.
+		INITIAL STEP S1
+			TRANSITION TO (S2, S3) WHEN t1;
+		END_STEP;
+
+		STEP S2
+			TRANSITION TO S2_done WHEN t2;
+		END_STEP;
+
+		STEP S3
+			TRANSITION TO S3_done WHEN t3;
+		END_STEP;
+
+		STEP S2_done
+		END_STEP;
+
+		STEP S3_done
+		END_STEP;
+
+		TRANSITION FROM (S2_done, S3_done) TO S4 WHEN t4;
+
+		STEP S4
+		END_STEP;
+	END_CHART;
+END_PROGRAM;

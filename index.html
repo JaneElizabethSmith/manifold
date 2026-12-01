@@ -1,0 +1,612 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Manifold</title>
+    <link rel="stylesheet" href="styles/main.css" />
+  </head>
+  <body>
+    <header>
+      <img class="brand-mark" src="assets/manifold-mark.png" alt="" aria-hidden="true" />
+      <h1>Manifold</h1>
+      <select id="mode" aria-label="Editor mode"></select>
+      <div id="status"></div>
+      <button id="saveFile" type="button" disabled title="Save the active file (Ctrl+S)">Save</button>
+      <button id="del" data-modes="ld fbd sfc hd proj" disabled title="Remove the selected element or parallel branch path">
+        Delete selected
+      </button>
+      <button id="undo" disabled title="Undo the last change">Undo</button>
+      <button id="redo" disabled>Redo</button>
+      <button id="fmt" data-modes="ld fbd sfc hd proj decl" title="Rewrite the text in canonical form">
+        Format
+      </button>
+    </header>
+    <div id="bar">
+      <div class="grp" data-modes="decl">
+        <section class="tool-cluster" aria-label="Add a custom data type">
+          <span class="tool-cluster-title">New declaration type</span>
+          <select id="declKind" aria-label="New type kind">
+            <option value="struct">Structure</option>
+            <option value="enum">Enumeration</option>
+            <option value="alias">Alias</option>
+            <option value="array">Array</option>
+            <option value="subrange">Subrange</option>
+          </select>
+          <input id="declName" placeholder="type name" aria-label="New type name" />
+          <button id="declAddType" type="button">Add type</button>
+          <span>Global variables are managed in the Variables table.</span>
+        </section>
+      </div>
+      <section class="tool-cluster" data-modes="ld fbd sfc" aria-label="New element details">
+        <span class="tool-cluster-title">New element</span>
+        <input
+          id="nm"
+          data-modes="ld fbd sfc"
+          placeholder="name / operand (optional)"
+          aria-label="Name or operand for the new element"
+        />
+      </section>
+      <!-- Ladder -->
+      <div class="grp" data-modes="ld">
+        <section class="tool-cluster" aria-label="Ladder contacts and coils">
+          <span class="tool-cluster-title">Contacts &amp; coils</span>
+        <button data-k="XIC" title="XIC: --| |-- conducts when the variable is TRUE">
+          Contact
+        </button>
+        <button data-k="XIO" title="XIO: --|/|-- conducts when the variable is FALSE">
+          Closed contact
+        </button>
+        <button data-k="XIP" title="XIP: --|P|-- conducts for one scan on FALSE to TRUE">
+          Rising contact
+        </button>
+        <button data-k="XIN" title="XIN: --|N|-- conducts for one scan on TRUE to FALSE">
+          Falling contact
+        </button>
+        <button data-k="RISING" title="RISING previous_value: explicit rising-edge instruction using a previous-value variable">
+          RISING edge
+        </button>
+        <button data-k="FALLING" title="FALLING previous_value: explicit falling-edge instruction using a previous-value variable">
+          FALLING edge
+        </button>
+        <button data-k="NOT" title="NOT: --| NOT |-- inverts the rung value">NOT</button>
+        <button data-k="OTE" title="OTE: --( )-- follows the rung">Coil</button>
+        <button data-k="OTD" title="OTD: --(/)-- negated: off when the rung is true">
+          Negated coil
+        </button>
+        <button data-k="OTL" title="OTL: --(S)-- sets the variable TRUE and keeps it">
+          Set coil
+        </button>
+        <button data-k="OTU" title="OTU: --(R)-- sets the variable FALSE and keeps it">
+          Reset coil
+        </button>
+        <button data-k="OTP" title="OTP: --(P)-- on for one scan when the rung goes FALSE to TRUE">
+          Rising coil
+        </button>
+        <button data-k="OTN" title="OTN: --(N)-- on for one scan when the rung goes TRUE to FALSE">
+          Falling coil
+        </button>
+        </section>
+        <section class="tool-cluster" aria-label="Ladder instructions and function blocks">
+          <span class="tool-cluster-title">Instructions &amp; blocks</span>
+        <button data-k="NMI" title="NMI: --| # |-- load a numeric value into the accumulator">
+          Numeric contact (NMI)
+        </button>
+        <button data-k="NMO" title="NMO: --( # )-- write the numeric accumulator to a variable">
+          Numeric coil (NMO)
+        </button>
+        <select id="ldMathOp" aria-label="Ladder arithmetic instruction" title="Arithmetic instruction">
+          <option value="ADD">ADD</option>
+          <option value="SUB">SUB</option>
+          <option value="MUL">MUL</option>
+          <option value="DIV">DIV</option>
+        </select>
+        <button data-k="LD_MATH" title="Add the selected arithmetic instruction using the operand in the name field">
+          Add math
+        </button>
+        <select id="ldCompareOp" aria-label="Ladder comparison instruction" title="Comparison instruction">
+          <option value="EQ">EQ</option>
+          <option value="NEQ">NEQ</option>
+          <option value="GRT">GRT</option>
+          <option value="GEQ">GEQ</option>
+          <option value="LES">LES</option>
+          <option value="LEQ">LEQ</option>
+        </select>
+        <button data-k="LD_COMPARE" title="Add the selected comparison instruction using the operand in the name field">
+          Add compare
+        </button>
+        <button data-k="RES" title="RES timer_or_counter: reset the selected timer or counter instance">
+          Reset (RES)
+        </button>
+        <button data-k="MOV" title="MOV value: load a literal or variable value into the rung's numeric result">
+          Move value (MOV)
+        </button>
+        <button data-k="TON">Timer</button>
+        <select id="lop" aria-label="Function block instruction"></select>
+        <button data-k="INS" title="Add the chosen counter, timer, trigger or bistable to the rung">
+          Add block
+        </button>
+        <select id="ldFbType" aria-label="User-defined function-block type" title="Function-block type declared in this program" disabled>
+          <option value="">No user-defined function blocks</option>
+        </select>
+        <button id="ldFbAdd" disabled title="Insert an instance of the selected user-defined function-block type into the rung">
+          Add custom FB
+        </button>
+        </section>
+        <section class="tool-cluster" aria-label="Ladder branches and joins">
+          <span class="tool-cluster-title">Branches &amp; joins</span>
+        <button
+          id="ldBranch"
+          data-k="PAR"
+          title="Add a parallel branch beside the selected contact or branch. Parallel paths rejoin automatically."
+        >
+          Add parallel branch
+        </button>
+        <button
+          id="ldNestBranch"
+          data-k="PARNEST"
+          title="Wrap the selected instruction in a nested parallel branch group."
+        >
+          Nest parallel branch
+        </button>
+        <button
+          id="ldOutput"
+          data-k="OUT"
+          title="Add a parallel output branch after the selected instruction. Select an existing output path to add another beside it."
+        >
+          Add output branch
+        </button>
+        <button
+          id="ldJoinBranch"
+          disabled
+          title="Insert a JOIN after the selected branch. Select a parallel branch by its dot first; the group splits there."
+        >
+          Join
+        </button>
+        <select id="ldJoinOp" aria-label="JOIN operator" title="Operator used to merge the selected branch group">
+          <option value="OR">OR</option>
+          <option value="ADD">ADD</option>
+          <option value="SUB">SUB</option>
+          <option value="MUL">MUL</option>
+          <option value="DIV">DIV</option>
+        </select>
+        <button id="ldSetJoin" disabled title="Set or change the JOIN operator for the selected branch group">
+          Set JOIN
+        </button>
+        </section>
+        <section class="tool-cluster" aria-label="Ladder rungs">
+          <span class="tool-cluster-title">Rungs</span>
+        <button data-k="RUNG">New rung</button>
+        <button id="rup" disabled title="Rungs run from top to bottom">Rung up</button>
+        <button id="rdown" disabled>Rung down</button>
+        </section>
+      </div>
+      <!-- Reorder (ladder elements and SFC nodes) -->
+      <div class="grp" data-modes="ld sfc">
+        <section class="tool-cluster" aria-label="Element order">
+          <span class="tool-cluster-title">Order</span>
+        <button id="mvp" disabled title="Swap with the previous sibling, or move a branch path up">
+          Move earlier
+        </button>
+        <button id="mvn" disabled>Move later</button>
+        </section>
+      </div>
+      <!-- Shared pin-value editor: available for input and output pins in FBD and ladder. -->
+      <div class="grp" data-modes="ld fbd">
+        <section class="tool-cluster" aria-label="Function-block pin values">
+          <span class="tool-cluster-title">Pin values</span>
+        <span id="pinType" class="pin-type-hint">Select a function-block input or output pin</span>
+        <input id="pv" placeholder="literal or variable reference" aria-label="Literal or variable reference for the selected pin value or output target" />
+        <button id="pset" disabled>Set value</button>
+        <button id="pclr" disabled title="Remove the direct input value or output assignment from the selected pin">Clear value</button>
+        <button id="pnet" disabled title="Remove everything attached to the selected ladder pin: its contacts, coils, branches and direct pin value or output assignment">Clear pin network</button>
+        </section>
+      </div>
+      <!-- Function block diagram -->
+      <!-- Holon blocks (IEC 61499) -->
+      <div class="grp" data-modes="hd">
+        <section class="tool-cluster" aria-label="Holon interface and instances">
+          <span class="tool-cluster-title">Interface &amp; instances</span>
+        <select id="hdKind" aria-label="What to add" title="What to add to the block"></select>
+        <input id="hdName" placeholder="name" aria-label="Name of the new event, variable or instance" />
+        <input id="hdType" list="hdTypes" placeholder="type" aria-label="Type of the new event, variable or instance" />
+        <datalist id="hdTypes"></datalist>
+        <button id="hdAdd" title="Add it to the block">Add</button>
+        </section>
+        <section class="tool-cluster" aria-label="Predefined event function blocks">
+          <span class="tool-cluster-title">Event function blocks</span>
+          <select id="hdEventBlockType" aria-label="Predefined IEC 61499 event function block" title="Choose a predefined event function block"></select>
+          <input id="hdEventBlockName" placeholder="instance name" aria-label="Name of the event function block instance" />
+          <button id="hdEventBlockAdd" title="Add the selected predefined event function block to this COMPOSITE">Add event FB</button>
+          <span id="hdEventBlockDescription" class="pin-type-hint" aria-live="polite"></span>
+        </section>
+        <section class="tool-cluster" aria-label="Holon connections and layout">
+          <span class="tool-cluster-title">Connections &amp; layout</span>
+          <button id="hdConnect" aria-pressed="false" title="Click any two compatible pins to connect them; Esc stops">Connect pins</button>
+          <button id="hdConnectVarToAlg" aria-pressed="false" disabled title="Connect a VAR-column variable to an algorithm input port; click the two pins in either order">VAR → algorithm</button>
+          <button id="hdConnectAlgToVar" aria-pressed="false" disabled title="Connect an algorithm output port to a VAR value or STRUCT member">Algorithm → VAR</button>
+          <button id="hdConnectVarToPort" aria-pressed="false" disabled title="Connect a VAR value or STRUCT member to a BASIC output port">VAR → PORTS</button>
+          <button id="hdConnectPortToVar" aria-pressed="false" disabled title="Connect a BASIC input port to a VAR value or STRUCT member">PORTS → VAR</button>
+          <button id="hdRouteReset" disabled title="Restore the selected composite wire to automatic routing">Reset wire route</button>
+          <button id="hdResetLayout" title="Forget the positions of the instances, wire routes and the size of the outline">Reset layout</button>
+        </section>
+        <section class="tool-cluster" aria-label="Adapters: bundled connections">
+          <span class="tool-cluster-title">Adapters</span>
+          <button id="hdBundleCreate" disabled title="Ctrl+click several wires between two blocks, or click a block and Shift+click a second one, then draw them as one plug/socket wire">Bundle as adapter</button>
+          <button id="hdAdapterExpandAll" aria-pressed="false" title="Show every bundle as its single wires">Expand adapters</button>
+          <button id="hdAdapterExpandOne" disabled title="Expand or collapse the selected bundle">Expand selected</button>
+          <button id="hdBundleUngroup" disabled title="Forget the selected bundle; its wires are drawn one by one">Ungroup</button>
+          <span id="hdAdapterHint" class="pin-type-hint" aria-live="polite"></span>
+        </section>
+        <section class="tool-cluster" aria-label="ECC states">
+          <span class="tool-cluster-title">States</span>
+          <input id="eccStepName" placeholder="state name" aria-label="ECC state name" />
+        <label class="toolbar-toggle"><input id="eccInitial" type="checkbox" /> Initial</label>
+        <button id="eccAddStep" title="Add an ECC state">Add state</button>
+        <button id="eccMakeInitial" disabled title="Make the selected state the initial state">Make initial</button>
+          <button id="eccUpdateStep" disabled title="Update the selected state name">Update state</button>
+        </section>
+        <section class="tool-cluster" aria-label="ECC transitions">
+          <span class="tool-cluster-title">Transitions</span>
+          <select id="eccTarget" aria-label="ECC transition target" title="Target state"></select>
+        <input id="eccCondition" placeholder="transition condition" aria-label="ECC transition condition" />
+        <button id="eccAddTransition" disabled title="Add a transition from the selected state">Add transition</button>
+          <button id="eccUpdateTransition" disabled title="Update the selected transition">Update transition</button>
+        </section>
+        <section class="tool-cluster" aria-label="ECC actions">
+          <span class="tool-cluster-title">Actions</span>
+          <input id="eccAlgorithm" placeholder="algorithm (optional)" aria-label="ECC action algorithm" />
+        <input id="eccEvents" placeholder="output events (comma separated)" aria-label="ECC output events" />
+        <button id="eccAddAction" disabled title="Add an action to the selected state">Add action</button>
+          <button id="eccUpdateAction" disabled title="Update the selected action">Update action</button>
+        </section>
+        <span class="sep"></span>
+      </div>
+      <!-- Project file (project.iec): IEC 61131 configuration or IEC 61499 system -->
+      <div class="grp" data-modes="proj">
+        <section class="tool-cluster" aria-label="Add to the project file">
+          <span class="tool-cluster-title">Add</span>
+          <select id="projKind" aria-label="What to add" title="What to add"></select>
+          <input id="projName" placeholder="name" aria-label="Name of the new element" />
+          <input id="projArg" list="projArgs" placeholder="" aria-label="Second field of the new element" />
+          <datalist id="projArgs"></datalist>
+          <button id="projAdd" title="Add it. A resource, device, task or program goes into the selected one">Add</button>
+        </section>
+        <section class="tool-cluster" aria-label="Mapping and links">
+          <span class="tool-cluster-title">Mapping</span>
+          <select id="projMapTarget" aria-label="Where to map the selected element" disabled></select>
+          <button id="projMap" disabled title="Map the selected element">Map</button>
+          <button id="projUnmap" disabled title="Undo the mapping of the selected element">Unmap</button>
+          <button id="projEarlier" disabled title="Move the selected element earlier. Program instances of a task run in this order">Move earlier</button>
+          <button id="projLater" disabled title="Move the selected element later">Move later</button>
+        </section>
+        <section class="tool-cluster" aria-label="Selected element of the project file">
+          <span class="tool-cluster-title">Selection</span>
+          <input id="projRn" placeholder="selected element" aria-label="Name of the selected element" disabled />
+          <button id="projRen" disabled title="Rename it together with everything that refers to it">Rename</button>
+          <input id="projVal" placeholder="" aria-label="Second field of the selected element" disabled />
+          <button id="projSet" disabled title="Change that field of the selected element">Update</button>
+          <span id="projHint" class="pin-type-hint" aria-live="polite"></span>
+        </section>
+        <section class="tool-cluster" aria-label="Start a new project file">
+          <span class="tool-cluster-title">New file</span>
+          <button id="projNewConfig" title="Replace the text by a new IEC 61131 configuration">IEC 61131 configuration</button>
+          <button id="projNewSystem" title="Replace the text by a new IEC 61499 system">IEC 61499 system</button>
+        </section>
+        <span class="sep"></span>
+      </div>
+      <div class="grp" data-modes="fbd">
+        <section class="tool-cluster" aria-label="Function blocks and layout">
+          <span class="tool-cluster-title">Blocks &amp; layout</span>
+          <select id="bt" aria-label="Function or block"></select>
+          <select id="bty" aria-label="Data type of the function" title="Data type"></select>
+          <button id="fbadd">Add block</button>
+          <button id="fbdLayoutMode" title="Unlock the selected FBD diagram for free placement">Unlock layout</button>
+          <button id="fbdAutoArrange" disabled title="Unlock this diagram to use Auto-arrange">Auto-arrange</button>
+        </section>
+        <section class="tool-cluster" aria-label="Function block output assignments">
+          <span class="tool-cluster-title">Assignments</span>
+          <button id="pasg" disabled title="Assign the selected output to the variable named in the name field">Assign output</button>
+        </section>
+      </div>
+      <div class="grp" data-modes="fbd">
+        <section class="tool-cluster" aria-label="FBD wire routing">
+          <span class="tool-cluster-title">Wire routes</span>
+          <button id="fbdRouteReset" disabled title="Reset the selected wire to automatic routing">Reset wire route</button>
+        </section>
+      </div>
+      <div class="grp" data-modes="fbd hd">
+        <section class="tool-cluster" aria-label="Wire display options">
+          <span class="tool-cluster-title">Wire display</span>
+          <label class="toolbar-toggle" title="Draw a small bridge where wires cross">
+            <input id="fbdJumps" type="checkbox" checked aria-label="Show line jumps at wire crossings" />
+            Line jumps
+          </label>
+        </section>
+      </div>
+      <!-- Sequential function chart -->
+      <div class="grp" data-modes="sfc">
+        <section class="tool-cluster" aria-label="SFC chart and steps">
+          <span class="tool-cluster-title">Chart &amp; steps</span>
+          <button id="sfcAddChart" title="Add an empty CHART; the name field gives its name">Add chart</button>
+        <button id="asb">Add step</button>
+        <button id="sinit" disabled>Make initial</button>
+        <select id="sto" aria-label="Target step"></select>
+        <input
+          id="sc"
+          placeholder="condition, or action time"
+          aria-label="Transition condition, or the time of a timed action qualifier"
+        />
+        <button id="atr" disabled>Add transition</button>
+          <button id="utr" disabled>Update transition</button>
+        </section>
+        <section class="tool-cluster" aria-label="SFC branches and joins">
+          <span class="tool-cluster-title">Branches &amp; joins</span>
+        <label class="sfc-multi-control">
+          <span>Fork targets</span>
+          <select id="sfcForkTargets" aria-label="Multiple destination steps for a fork transition" title="Select two or more targets; use Ctrl or Cmd while clicking to select several" multiple size="3"></select>
+        </label>
+        <button id="sfcAddFork" disabled title="Create one transition that activates all selected destination steps">Add fork</button>
+        <label class="sfc-multi-control">
+          <span>Join sources</span>
+          <select id="sfcJoinSources" aria-label="Source steps that must all complete before a join" title="Select two or more source steps; use Ctrl or Cmd while clicking to select several" multiple size="3"></select>
+        </label>
+        <label class="sfc-multi-control">
+          <span>Join targets</span>
+          <select id="sfcJoinTargets" aria-label="Destination steps after a synchronising join" title="Select one or more destination steps; use Ctrl or Cmd while clicking to select several" multiple size="3"></select>
+        </label>
+        <button id="sfcAddJoin" disabled title="Create a synchronising transition from all selected source steps">Add sync join</button>
+        <button id="sfcUpdateJoin" disabled title="Update the selected synchronising transition">Update join</button>
+        </section>
+        <section class="tool-cluster" aria-label="SFC actions">
+          <span class="tool-cluster-title">Actions</span>
+        <select id="sq" aria-label="Action qualifier"></select>
+        <input
+          id="sfcActionValue"
+          placeholder="assigned value (optional)"
+          aria-label="Value assigned to the first action target after :="
+          title="Optional value for the first FOR target := value; leave blank for an unassigned FOR target"
+        />
+        <textarea
+          id="sfcActionTargets"
+          rows="2"
+          placeholder="additional FOR operations (one per line)"
+          aria-label="Additional atomic FOR operations, one per line, each with an optional assigned value"
+          title="Each non-empty line becomes its own atomic FOR statement. Example: motor_speed := measured_speed"
+        ></textarea>
+        <button
+          id="aact"
+          disabled
+          title="The action target comes from the name field; the assigned value is optional"
+        >
+          Add action
+        </button>
+        <button
+          id="uact"
+          disabled
+          title="Update the selected action qualifier, time and assigned value"
+        >
+          Update action
+        </button>
+        </section>
+        <section class="tool-cluster" aria-label="SFC display options">
+          <span class="tool-cluster-title">Display</span>
+        <label class="toolbar-toggle" data-modes="sfc" title="Hide the action boxes next to the steps in the SFC graph">
+          <input id="acts" type="checkbox" aria-label="Hide SFC actions" />
+          Hide actions
+        </label>
+        <span>Returns</span>
+        <select
+          id="sfcReturn"
+          aria-label="Backward transition style"
+          title="Choose how transitions back to an earlier step are drawn"
+        >
+          <option value="loop" selected>Loop arrows</option>
+          <option value="compact">Compact labels</option>
+        </select>
+        </section>
+        <span class="sep"></span>
+      </div>
+      <!-- Selected element -->
+      <div class="grp" data-modes="ld fbd sfc hd st">
+        <section class="tool-cluster" aria-label="Selected element editing">
+          <span class="tool-cluster-title">Selection</span>
+        <input
+          id="rn"
+          placeholder="selected element"
+          aria-label="Name of the selected element"
+          disabled
+        />
+        <button id="ren" disabled>Rename</button>
+        <button id="flip" data-modes="ld" disabled title="XIC/XIO/XIP/XIN, OTE/OTD/OTL/OTU/OTP/OTN">
+          Flip type
+        </button>
+        <input
+          id="pr"
+          data-modes="ld"
+          placeholder="timer preset, e.g. T#5s"
+          aria-label="Timer preset"
+          disabled
+        />
+        <button id="setpr" data-modes="ld" disabled>Set preset</button>
+        <span data-modes="ld fbd sfc">New elements go after the selection, or at the end of the last rung.</span>
+        </section>
+      </div>
+      <span data-modes="st">
+        Structured text is edited as plain text. Select a LOOP to rename it.
+      </span>
+    </div>
+    <div class="workbench">
+      <aside id="fileExplorer" aria-label="File explorer">
+        <div class="explorer-heading">
+          <span class="explorer-title">EXPLORER</span>
+          <div class="explorer-actions">
+            <button id="openFolder" type="button" title="Open a folder as the working directory">Open Folder</button>
+          </div>
+        </div>
+        <div id="workspaceName" class="workspace-name">NO FOLDER OPEN</div>
+        <input id="folderInput" type="file" webkitdirectory directory multiple hidden />
+        <div id="fileTree" role="tree" aria-label="Workspace files">
+          <p class="explorer-empty">Open a folder to browse and edit its files.</p>
+        </div>
+      </aside>
+      <section class="workspace-main" aria-label="Editor workspace">
+        <div class="workspace-tabs-row">
+          <div id="fileTabs" role="tablist" aria-label="Open files">
+            <span class="empty-tabs">No file open</span>
+          </div>
+          <div class="editor-layout-controls" role="group" aria-label="Editor layout">
+            <button type="button" data-editor-layout="split" aria-pressed="true" title="Show the text and graphical editors side by side">Split</button>
+            <button type="button" data-editor-layout="text" aria-pressed="false" title="Show only the text editor">Text only</button>
+            <button type="button" data-editor-layout="diagram" aria-pressed="false" title="Show only the graphical editor">Diagram only</button>
+          </div>
+        </div>
+        <main>
+          <div id="ed">
+            <pre id="gut" aria-hidden="true">1</pre>
+            <div id="srcwrap">
+              <textarea id="src" spellcheck="false" wrap="off" aria-label="Source code"></textarea>
+            </div>
+          </div>
+          <div id="split" role="group" aria-label="Pane controls and divider">
+            <div
+              id="splitHandle"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize the text and diagram panes"
+              aria-valuemin="0"
+              aria-valuemax="100"
+              aria-valuenow="42"
+              tabindex="0"
+              title="Drag to resize. Use arrow keys to adjust. Double-click to reset."
+            ></div>
+            <div id="splitControls" role="group" aria-label="Choose which editor to keep visible">
+              <button
+                type="button"
+                data-editor-layout="diagram"
+                aria-pressed="false"
+                aria-label="Collapse the divider to the left; show only the graphical editor"
+                title="Collapse the divider left; hide the text editor"
+              ><span aria-hidden="true">←</span></button>
+              <button
+                type="button"
+                data-editor-layout="text"
+                aria-pressed="false"
+                aria-label="Collapse the divider to the right; show only the text editor"
+                title="Collapse the divider right; hide the graphical editor"
+              ><span aria-hidden="true">→</span></button>
+            </div>
+          </div>
+          <div id="soloPaneControls" role="group" aria-label="Restore the other editor pane">
+            <button
+              type="button"
+              data-editor-layout="split"
+              data-solo-pane="diagram"
+              aria-label="Restore split view and show the text editor"
+              title="Show the text editor alongside the diagram"
+            ><span aria-hidden="true">→</span></button>
+            <button
+              type="button"
+              data-editor-layout="split"
+              data-solo-pane="text"
+              aria-label="Restore split view and show the graphical editor"
+              title="Show the graphical editor alongside the text"
+            ><span aria-hidden="true">←</span></button>
+          </div>
+          <div id="viewpane">
+            <div id="vartable">
+              <div id="vtPanel" class="vt-panel" hidden></div>
+              <div id="eventPanel" class="vt-panel event-panel" hidden></div>
+              <div class="vt-lids">
+                <button
+                  id="vtLid"
+                  class="vt-lid"
+                  type="button"
+                  aria-expanded="false"
+                  aria-controls="vtPanel"
+                  title="Show or hide the variable table"
+                >
+                  <span class="vt-grip" aria-hidden="true"></span>
+                  <span>Variables</span>
+                  <span id="vtCount" class="vt-count">0</span>
+                  <span class="vt-chevron" aria-hidden="true"></span>
+                </button>
+                <button
+                  id="eventLid"
+                  class="vt-lid"
+                  type="button"
+                  data-modes="hd"
+                  aria-expanded="false"
+                  aria-controls="eventPanel"
+                  title="Show or hide the Holon event table"
+                >
+                  <span class="vt-grip" aria-hidden="true"></span>
+                  <span>Events</span>
+                  <span id="eventCount" class="vt-count">0</span>
+                  <span class="vt-chevron" aria-hidden="true"></span>
+                </button>
+              </div>
+            </div>
+            <div id="view"></div>
+          </div>
+        </main>
+      </section>
+    </div>
+    <script defer src="js/il.js"></script>
+    <script defer src="js/declaration-file.js"></script>
+    <script defer src="js/program-file.js"></script>
+    <script defer src="js/project-file.js"></script>
+    <script defer src="js/render/svg.js"></script>
+    <script defer src="js/render/project.js"></script>
+    <script defer src="js/render/block.js"></script>
+    <script defer src="js/render/fbd-layout.js"></script>
+    <script defer src="js/render/ladder.js"></script>
+    <script defer src="js/render/fbd.js"></script>
+    <script defer src="js/render/sfc.js"></script>
+    <script defer src="js/render/hd-layout.js"></script>
+    <script defer src="js/hd-event-blocks.js"></script>
+    <script defer src="js/hd-bundles.js"></script>
+    <script defer src="js/render/ecc.js"></script>
+    <script defer src="js/render/holon.js"></script>
+    <script defer src="js/render/program.js"></script>
+    <script defer src="js/editor/modes.js"></script>
+    <script defer src="js/editor/validation.js"></script>
+    <script defer src="js/validation/writers.js"></script>
+    <script defer src="js/validation/holon.js"></script>
+    <script defer src="js/editor/ast-query.js"></script>
+    <script defer src="js/editor/ast-edit.js"></script>
+    <script defer src="js/editor/history.js"></script>
+    <script defer src="js/editor/source.js"></script>
+    <script defer src="js/editor/highlight.js"></script>
+    <script defer src="js/editor/selection.js"></script>
+    <script defer src="js/editor/toolbar-state.js"></script>
+    <script defer src="js/editor/commands/document.js"></script>
+    <script defer src="js/editor/commands/delete.js"></script>
+    <script defer src="js/editor/commands/rename.js"></script>
+    <script defer src="js/editor/commands/move.js"></script>
+    <script defer src="js/editor/commands/ladder.js"></script>
+    <script defer src="js/editor/commands/fbd.js"></script>
+    <script defer src="js/editor/hd-edit.js"></script>
+    <script defer src="js/editor/project-edit.js"></script>
+    <script defer src="js/editor/commands/hd.js"></script>
+    <script defer src="js/editor/commands/project.js"></script>
+    <script defer src="js/editor/commands/sfc.js"></script>
+    <script defer src="js/editor/commands/vars.js"></script>
+    <script defer src="js/editor/commands/declaration.js"></script>
+    <script defer src="js/editor/commands/events.js"></script>
+    <script defer src="js/editor/commands/comments.js"></script>
+    <script defer src="js/editor/splitter.js"></script>
+    <script defer src="js/editor/pane-layout.js"></script>
+    <script defer src="js/editor/editor.js"></script>
+    <script defer src="js/editor/floating-toolbar.js"></script>
+    <script defer src="js/editor/reorder.js"></script>
+    <script defer src="js/editor/nodes.js"></script>
+    <script defer src="js/editor/connect.js"></script>
+    <script defer src="js/editor/sfc-multi.js"></script>
+    <script defer src="js/hd-index.js"></script>
+    <script defer src="js/st-index.js"></script>
+    <script defer src="js/type-index.js"></script>
+    <script defer src="js/workspace.js"></script>
+    <script defer src="js/main.js"></script>
+  </body>
+</html>

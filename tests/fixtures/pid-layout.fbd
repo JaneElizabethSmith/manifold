@@ -1,0 +1,38 @@
+PROGRAM pid_control
+	FUNCTION_BLOCK pid_controller_user
+		// Interface only: the application/runtime author supplies the implementation.
+		VAR_INPUT
+			error : real;
+			kp : real;
+			ki : real;
+			kd : real;
+		END_VAR;
+		VAR_OUTPUT
+			signal : real;
+		END_VAR;
+	END_FUNCTION_BLOCK;
+
+	// Normal control loop: setpoint minus process value gives the error,
+	// the PID turns the error into a signal, and the limiter keeps the
+	// signal inside the valve's range. No block feeds back into itself.
+	VAR_INPUT
+		setpoint : real;
+		process_value : real;
+	END_VAR;
+
+	VAR_OUTPUT
+		valve_position : real;
+	END_VAR;
+
+	VAR
+		error1 : error_real;
+		pid1 : pid_controller_user;
+		limit1 : limit_real;
+	END_VAR;
+
+	DIAGRAM temperature_control
+		error1(in1 := setpoint, in2 := process_value);
+		pid1(error := error1.out, kp := 2.5, ki := 0.4, kd := 0.05);
+		limit1(in := pid1.signal, min := 0.0, max := 100.0, out => valve_position);
+	END_DIAGRAM;
+END_PROGRAM;

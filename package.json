@@ -1,0 +1,15 @@
+{
+  "name": "manifold",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Manifold \u2014 graphical editor for readable IEC languages",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "test": "node tests/test_auto_indent.js && node tests/test_highlight.js && node tests/test_workspace.js && node tests/test_pane_layout.js && node tests/test_il.js && node tests/test_editor_modules.js && node tests/test_fbd_pins.js && node tests/test_fbd_block_interaction.js && node tests/test_fbd_layout_metadata.js && node tests/test_modes.js && node tests/test_ld_layout.js && node tests/test_fbd_layout.js && node tests/test_sfc_layout.js && node tests/test_selection.js && node tests/test_escape_all.js && node tests/test_selection_scroll.js && node tests/test_sfc_charts.js && node tests/test_program_file.js && node tests/test_block_handles.js && node tests/test_st.js && node tests/test_sfc_final_scan.js && node tests/test_writer_validation.js && node tests/test_comments.js && node tests/test_holon.js && node tests/test_holon_render.js && node tests/test_hd_event_blocks.js && node tests/test_hd_commands.js && node tests/test_hd_index.js && node tests/test_hd_edit.js && node tests/test_ecc_edit.js && node tests/test_hd_bundles.js && node tests/test_hd_bundle_selection.js && node tests/test_var_table.js && node tests/test_event_table.js && node tests/test_st_index.js && node tests/test-type-index.js && node tests/test_project_file.js && node tests/test_project_edit.js && node tests/test_project_selection.js && node tests/test_system_project_selection.js && node tests/test_declaration_file.js && node tests/test_declaration_selection.js && node tests/test_example_fixes.js && node tests/test_branding.js && node tests/test_reorder.js && node tests/test_nodes.js && node tests/test_connect.js && node tests/test_sfc_multi.js && node tests/test_rename_condition.js && node tests/test_project_move.js && node tests/test_project_link_delete.js && node tests/test_join_branch.js && node tests/test_block_type.js && node tests/test_sfc_scope.js && node tests/test_history.js && node tests/test_task_params.js && node tests/test_device_header.js && node tests/test_system_drag.js && node tests/test_reorder_dom.js",
+    "format": "prettier --write \"js/**/*.js\" \"tests/**/*.js\" styles/main.css index.html",
+    "format:check": "prettier --check \"js/**/*.js\" \"tests/**/*.js\" styles/main.css index.html"
+  },
+  "devDependencies": {
+    "prettier": "^3.0.0"
+  }
+}

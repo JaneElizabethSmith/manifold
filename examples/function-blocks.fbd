@@ -1,0 +1,35 @@
+PROGRAM function_blocks
+	VAR
+		t1 : ton := T#2s;
+		t2 : tof := T#2s;
+		t3 : tp := T#500ms;
+		t4 : tonr := T#10s;
+		t5 : tofr := T#3s;
+		t6 : rto := T#5s;
+		t7 : rtor := T#5s;
+		c1 : ctu;
+		c2 : ctd;
+		c3 : ctud;
+		rt : r_trig;
+		ft : f_trig;
+		sr1 : sr;
+		rs1 : rs;
+	END_VAR;
+
+	DIAGRAM function_blocks
+		rt(CLK := start_pb);
+		ft(CLK := stop_pb);
+		t1(IN := start_pb);
+		t2(IN := start_pb);
+		t3(IN := rt.Q);
+		t4(IN := start_pb, R := clear);
+		t5(IN := start_pb, R := clear);
+		t6(IN := start_pb);
+		t7(IN := start_pb, R := clear);
+		c1(CU := rt.Q, R := clear, PV := 10);
+		c2(CD := ft.Q, LD := clear, PV := 10);
+		c3(CU := rt.Q, CD := ft.Q, R := clear, PV := 10, CV => level);
+		sr1(S1 := t1.Q, R := t2.Q, Q1 => motor);
+		rs1(S := t3.Q, R1 := c1.Q, Q1 => alarm);
+	END_DIAGRAM;
+END_PROGRAM;

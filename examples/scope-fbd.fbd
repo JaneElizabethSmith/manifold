@@ -1,0 +1,38 @@
+PROGRAM scope_fbd
+	// SCOPE has no FBD form: a diagram has no rung wire, so every pin is wired
+	// directly in the block call: inputs as pin := value, outputs as pin => variable.
+	// This is the diagram counterpart of scope-ladder.ld (bay counter + latch).
+	//   ladder:  SCOPE bay CD  XIC part_out;  END_SCOPE;
+	//   diagram: bay(CD := part_out, ...)
+	//   ladder:  SCOPE bay QU  OTE bay_full;  END_SCOPE;
+	//   diagram: bay(..., QU => bay_full)
+	VAR_INPUT
+		part_in : bool;
+		part_out : bool;
+		reset_pb : bool;
+		manual_unload : bool;
+	END_VAR;
+
+	VAR_OUTPUT
+		bay_full : bool;
+		bay_empty : bool;
+		not_empty_lamp : bool;
+	END_VAR;
+
+	VAR
+		bay : ctud;
+		unload_or : or;
+		latch1 : sr;
+	END_VAR;
+
+	// Every input pin is an argument (:=); every output pin goes to a variable (=>).
+	DIAGRAM bay_counter
+		bay(CU := part_in, CD := part_out, R := reset_pb, PV := 10, QU => bay_full, QD => bay_empty);
+	END_DIAGRAM;
+
+	// The OR that a ladder SCOPE builds with BRANCH/JOIN OR is an explicit block here.
+	DIAGRAM load_latch
+		unload_or(in1 := reset_pb, in2 := manual_unload);
+		latch1(S1 := part_in, R := unload_or.out, Q1 => not_empty_lamp);
+	END_DIAGRAM;
+END_PROGRAM;
