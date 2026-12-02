@@ -43,7 +43,7 @@ Factories, packaging lines, pumps and robots are run by small industrial compute
 ## The big picture
 
 <p align="center">
-  <img src="assets/manifold_ecosystem.png" alt="Manifold ecosystem" />
+  <img src="assets/screenshots/manifold_ecosystem.png" alt="Manifold ecosystem" />
 </p>
 
 Manifold is meant to be one connected toolchain:
@@ -70,20 +70,20 @@ Manifold is meant to be one connected toolchain:
 
 <table>
   <tr>
-    <td align="center"><b>Ladder Diagram (LD)</b><br/><img src="assets/ladder_diagram.png" width="420" /></td>
-    <td align="center"><b>Function Block Diagram (FBD)</b><br/><img src="assets/function_block_diagram.png" width="420" /></td>
+    <td align="center"><b>Ladder Diagram (LD)</b><br/><img src="assets/screenshots/ladder_diagram.png" width="420" /></td>
+    <td align="center"><b>Function Block Diagram (FBD)</b><br/><img src="assets/screenshots/function_block_diagram.png" width="420" /></td>
   </tr>
   <tr>
-    <td align="center"><b>Sequential Function Chart (SFC)</b><br/><img src="assets/sequential_function_chart.png" width="420" /></td>
-    <td align="center"><b>Structured Text (ST)</b><br/><img src="assets/structured_text.png" width="420" /></td>
+    <td align="center"><b>Sequential Function Chart (SFC)</b><br/><img src="assets/screenshots/sequential_function_chart.png" width="420" /></td>
+    <td align="center"><b>Structured Text (ST)</b><br/><img src="assets/screenshots/structured_text.png" width="420" /></td>
   </tr>
   <tr>
-    <td align="center"><b>Holon: basic</b><br/><img src="assets/holon_basic.png" width="420" /></td>
-    <td align="center"><b>Holon: composite</b><br/><img src="assets/holon_composite.png" width="420" /></td>
+    <td align="center"><b>Holon: basic</b><br/><img src="assets/screenshots/holon_basic.png" width="420" /></td>
+    <td align="center"><b>Holon: composite</b><br/><img src="assets/screenshots/holon_composite.png" width="420" /></td>
   </tr>
   <tr>
-    <td align="center"><b>Project (IEC 61131)</b><br/><img src="assets/project_61131.png" width="420" /></td>
-    <td align="center"><b>Project (IEC 61499)</b><br/><img src="assets/project_61499.png" width="420" /></td>
+    <td align="center"><b>Project (IEC 61131)</b><br/><img src="assets/screenshots/project_61131.png" width="420" /></td>
+    <td align="center"><b>Project (IEC 61499)</b><br/><img src="assets/screenshots/project_61499.png" width="420" /></td>
   </tr>
 </table>
 
