@@ -1,4 +1,14 @@
 PROGRAM pid_control
+	FUNCTION_BLOCK error_real
+		VAR_INPUT
+			in1 : real;
+			in2 : real;
+		END_VAR;
+		VAR_OUTPUT
+			out : real;
+		END_VAR;
+	END_FUNCTION_BLOCK;
+
 	FUNCTION_BLOCK pid_controller_user
 		// Interface only: the application/runtime author supplies the implementation.
 		VAR_INPUT

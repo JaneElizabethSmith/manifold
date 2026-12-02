@@ -52,6 +52,8 @@
   const BASE_STUB = 26;
   const LANE = 11;
   const HOLON_KINDS = { BasicBlock: 'BASIC', CompositeBlock: 'COMPOSITE', ServiceBlock: 'SERVICE' };
+  const plugKey = (b) => `Plug#${b.index}`;
+  const socketKey = (b) => `Socket#${b.index}`;
   const GLYPH = 10; // the plug and socket glyphs of a collapsed bundle
 
   const wireClass = (kind) => (kind === 'event' ? 'hd-event-wire' : kind === 'adapter' ? 'hd-adapter-wire' : 'hd-data-wire');
@@ -234,7 +236,7 @@
       const edge = x + (inward ? 0 : g.w);
       const tip = inward ? edge - g.stub.in : edge + g.stub.out;
       const cls = wireClass(p.kind);
-      pos[`${p.side}:${p.name}`] = { x: tip, y: py, kind: p.kind, type: p.type };
+      pos[`${p.side}:${p.key || p.name}`] = { x: tip, y: py, kind: p.kind, type: p.type };
       let row = line(tip, py, edge, py, 'hd-stub ' + cls);
       if (p.kind === 'adapter') {
         // a plug is a filled block with a prong on the output side, a socket a hollow one on the input side
@@ -707,7 +709,10 @@
     }
     const dx = b.x - a.x;
     if (dx >= 24) {
-      const mid = Math.round(a.x + dx / 2 + lane * 9);
+      // Keep neighbouring route lanes far enough apart for a crossing bridge to clear
+      // the next bend. The jump detector needs 14px (arch radius + bend clearance),
+      // so 16px lane spacing avoids suppressing otherwise valid automatic crossings.
+      const mid = Math.round(a.x + dx / 2 + lane * 16);
       const at = clearPartialWalls(mid, a.y, b.y, obstacles, bounds);
       return [{ x: a.x, y: a.y }, { x: at, y: a.y }, { x: at, y: b.y }, { x: b.x, y: b.y }];
     }
@@ -833,8 +838,10 @@
     liveBundles.forEach((b) => b.wires.forEach((w) => (bundleOf[w.key] = b)));
     const rows = {};
     collapsed.forEach((b) => {
-      (rows[b.a] = rows[b.a] || []).push({ name: 'Plug', role: 'plug', bundle: b.index });
-      (rows[b.b] = rows[b.b] || []).push({ name: 'Socket', role: 'socket', bundle: b.index });
+      // Every bundle owns its row. The label is always Plug / Socket, but the `key` is unique, so a
+      // block with two bundles has two separate plugs and each wire ends on its own.
+      (rows[b.a] = rows[b.a] || []).push({ name: 'Plug', key: plugKey(b), role: 'plug', bundle: b.index });
+      (rows[b.b] = rows[b.b] || []).push({ name: 'Socket', key: socketKey(b), role: 'socket', bundle: b.index });
     });
     const view = { hidden, rows };
     const models = {};
@@ -898,7 +905,7 @@
     const pinPoint = (ref, asSource) => {
       const [owner, pinName] = String(ref || '').split('.');
       const g = geo[owner];
-      const p = g && g.pins.find((item) => item.name === pinName && item.side === (asSource ? 'out' : 'in'));
+      const p = g && g.pins.find((item) => (item.key || item.name) === pinName && item.side === (asSource ? 'out' : 'in'));
       if (!p) return null;
       return {
         x: ox + pos[owner].x + (p.side === 'in' ? -g.stub.in : g.w + g.stub.out),
@@ -921,8 +928,8 @@
       });
     });
     collapsed.forEach((bundle) => {
-      const a = pinPoint(`${bundle.a}.Plug`, true);
-      const b = pinPoint(`${bundle.b}.Socket`, false);
+      const a = pinPoint(`${bundle.a}.${plugKey(bundle)}`, true);
+      const b = pinPoint(`${bundle.b}.${socketKey(bundle)}`, false);
       reserveReturnLane(a, b);
     });
     const W = Math.round(Math.max(layout.outline ? layout.outline.w : 0, needW, 240));
@@ -1126,8 +1133,8 @@
 
     // a collapsed bundle is one orange wire from the plug of the first block to the socket of the second
     collapsed.forEach((b) => {
-      const a = pins[`${b.a}.out:Plug`];
-      const z = pins[`${b.b}.in:Socket`];
+      const a = pins[`${b.a}.out:${plugKey(b)}`];
+      const z = pins[`${b.b}.in:${socketKey(b)}`];
       if (!a || !z) return;
       emitWire({
         key: b.key, a, b: z, kind: 'adapter', line: 0, from: `${b.a}.adapter`, to: `${b.b}.adapter`,

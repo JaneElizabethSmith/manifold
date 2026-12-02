@@ -455,7 +455,7 @@ END_RUNG;`;
     scopeText,
     'the pin circle selects the complete SCOPE block, including its header and END_SCOPE',
   );
-  assert(els.src.focusCalls > 0, 'the source editor is focused so its selected SCOPE is visibly highlighted');
+  assert.strictEqual(els.src.focusCalls, 0, 'selecting a ladder pin does not move focus or a caret into the text');
   assert(sel.pin && sel.pin.b === 'first_block' && sel.pin.p === 'QD', 'the pin remains selected after source highlighting');
   assert.strictEqual(els.del.disabled, false, 'Delete selected remains enabled for the pin network');
 
@@ -467,7 +467,7 @@ END_RUNG;`;
     scopeText,
     'the continuation square selects the same complete SCOPE block',
   );
-  assert(els.src.focusCalls > 1, 'the continuation square also visibly highlights the source selection');
+  assert.strictEqual(els.src.focusCalls, 0, 'the continuation square also leaves the text caret alone');
 
   selected = null;
   commands.clickPin('first_block', 'CU', 'i', true);

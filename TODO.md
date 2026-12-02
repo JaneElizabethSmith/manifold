@@ -121,3 +121,9 @@ Questions to settle:
 - SFC: should the active steps be retainable, so a chart can resume after a warm restart instead of beginning at its initial step?
 - Outputs: what state do the outputs take during a restart, before the first scan?
 - NON_RETAIN: not included. Needed only if a block qualifier has to be overridden for a single variable.
+
+------------------------------------------------------------------------------------------------------------------------------------------
+
+7. FBD variable rename and delete: move off browser dialogs
+
+Renaming a variable (double-click) and deleting it (right-click) in the FBD VAR_INPUT / VAR_OUTPUT columns still use `window.prompt()` and `window.confirm()`. The `+` button already uses the in-app dialog (`js/editor/dialog.js`), which supports a single validated name field; rename can reuse it as is. Delete needs a confirm-only mode (a dialog with no fields), which `dialog.open` does not have yet. Add both, plus tests alongside `tests/test_dialog.js`.

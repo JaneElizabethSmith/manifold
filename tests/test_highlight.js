@@ -56,6 +56,25 @@ test('control words and instructions are keywords (purple)', () => {
   ]);
 });
 
+test('TRUE and FALSE are boolean literals (blue), not keywords', () => {
+  assert.deepStrictEqual(kinds('motor := TRUE; ready := false;'), [
+    ['variable', 'motor'],
+    ['operator', ':='],
+    ['boolean', 'TRUE'],
+    ['variable', 'ready'],
+    ['operator', ':='],
+    ['boolean', 'false'],
+  ]);
+  assert.deepStrictEqual(kinds('IF TRUE AND FALSE THEN END_IF;'), [
+    ['keyword', 'IF'],
+    ['boolean', 'TRUE'],
+    ['keyword', 'AND'],
+    ['boolean', 'FALSE'],
+    ['keyword', 'THEN'],
+    ['keyword', 'END_IF'],
+  ]);
+});
+
 test('the CTUD example: an upper-case instruction is a keyword, its lower-case type is teal', () => {
   assert.deepStrictEqual(kinds('CTUD last_block();'), [
     ['keyword', 'CTUD'],
@@ -71,6 +90,7 @@ test('the CTUD example: an upper-case instruction is a keyword, its lower-case t
     ['CTU', 'ctu'],
     ['SR', 'sr'],
     ['R_TRIG', 'r_trig'],
+    ['SEL', 'sel'],
   ].forEach(([instruction, type]) => {
     assert.deepStrictEqual(kinds(instruction), [['keyword', instruction]]);
     assert.deepStrictEqual(kinds(type), [['type', type]]);
@@ -100,6 +120,79 @@ test('data, function-block and event types are types (teal), in any case', () =>
     ['type', 'manage'],
     ['variable', 'done'],
     ['type', 'call'],
+  ]);
+});
+
+test('SFC action qualifiers after ACTION use the same teal as type words', () => {
+  assert.deepStrictEqual(kinds('ACTION NOW'), [
+    ['keyword', 'ACTION'],
+    ['type', 'NOW'],
+  ]);
+  assert.deepStrictEqual(kinds('ACTION SET FOR motor := TRUE;'), [
+    ['keyword', 'ACTION'],
+    ['type', 'SET'],
+    ['keyword', 'FOR'],
+    ['variable', 'motor'],
+    ['operator', ':='],
+    ['boolean', 'TRUE'],
+  ]);
+  // Two-word qualifiers are teal on both words.
+  [
+    'STO DEL',
+    'DEL STO',
+    'STO LIM',
+    'PUL RIS',
+    'PUL FAL',
+  ].forEach((qualifier) => {
+    assert.deepStrictEqual(kinds('ACTION ' + qualifier), [
+      ['keyword', 'ACTION'],
+      ['type', qualifier.split(' ')[0]],
+      ['type', qualifier.split(' ')[1]],
+    ]);
+  });
+  // An ECC action holds an algorithm name, not a qualifier: it stays a variable.
+  assert.deepStrictEqual(kinds('ACTION run_it'), [
+    ['keyword', 'ACTION'],
+    ['variable', 'run_it'],
+  ]);
+});
+
+test('FBD gate names are types in declarations but ST logical operators stay keywords', () => {
+  assert.deepStrictEqual(kinds('bay : ctud; unload_or : or; latch1 : sr;'), [
+    ['variable', 'bay'],
+    ['type', 'ctud'],
+    ['variable', 'unload_or'],
+    ['type', 'or'],
+    ['variable', 'latch1'],
+    ['type', 'sr'],
+  ]);
+
+  // The keyword/type overlap is resolved from the declaration context, not by
+  // changing the spelling globally. The other built-in gate block types are teal too.
+  assert.deepStrictEqual(kinds('a := b OR c AND NOT d;'), [
+    ['variable', 'a'],
+    ['operator', ':='],
+    ['variable', 'b'],
+    ['keyword', 'OR'],
+    ['variable', 'c'],
+    ['keyword', 'AND'],
+    ['keyword', 'NOT'],
+    ['variable', 'd'],
+  ]);
+  assert.deepStrictEqual(kinds('and1 : and; not1 : not; xor1 : xor; nand1 : nand;'), [
+    ['variable', 'and1'], ['type', 'and'],
+    ['variable', 'not1'], ['type', 'not'],
+    ['variable', 'xor1'], ['type', 'xor'],
+    ['variable', 'nand1'], ['type', 'nand'],
+  ]);
+  assert.deepStrictEqual(kinds('gate_array : array[1..3] of or;'), [
+    ['variable', 'gate_array'],
+    ['type', 'array'],
+    ['number', '1'],
+    ['operator', '..'],
+    ['number', '3'],
+    ['keyword', 'of'],
+    ['type', 'or'],
   ]);
 });
 
@@ -309,6 +402,11 @@ test('the Dark+ token colours and the graphical comment colour are defined', () 
   assert.match(mainStyles, /\.src-highlight \.hl-kw,[^{]*\{[^}]*color:\s*#c586c0/i, 'keywords are purple');
   assert.match(mainStyles, /\.src-highlight \.hl-op\s*\{[^}]*color:\s*#c586c0/i, 'operators are purple');
   assert.match(mainStyles, /\.src-highlight \.hl-type\s*\{[^}]*color:\s*#4ec9b0/i, 'types are teal');
+  assert.match(
+    mainStyles,
+    /\.src-highlight \.hl-bool\s*\{[^}]*color:\s*#569cd6/i,
+    'booleans use the VS Code blue of true and false',
+  );
   assert.match(mainStyles, /\.src-highlight \.hl-var\s*\{[^}]*color:\s*#9cdcfe/i, 'variables are light blue');
   assert.match(mainStyles, /\.src-highlight \.hl-num\s*\{[^}]*color:\s*#b5cea8/i, 'numbers are light green');
   assert.match(mainStyles, /\.src-highlight \.hl-str\s*\{[^}]*color:\s*#ce9178/i, 'strings are orange');
@@ -317,6 +415,51 @@ test('the Dark+ token colours and the graphical comment colour are defined', () 
   assert.match(mainStyles, /svg \.diagram-comment-text\s*\{[^}]*fill:\s*#6a9955/i, 'diagram comments use the same green');
   assert.match(mainStyles, /#src\s*\{[^}]*color:\s*transparent/s, 'the textarea text is transparent');
   assert.match(mainStyles, /#src\s*\{[^}]*caret-color:\s*var\(--fg\)/s, 'the caret stays visible');
+});
+
+test('the name after a declaration colon is a type, including user-defined ones', () => {
+  assert.deepStrictEqual(
+    kinds('VAR\n  run : bool;\n  s : some_struct_type;\n  p : set_idle_program;\nEND_VAR;'),
+    [
+      ['keyword', 'VAR'],
+      ['variable', 'run'],
+      ['type', 'bool'],
+      ['variable', 's'],
+      ['type', 'some_struct_type'],
+      ['variable', 'p'],
+      ['type', 'set_idle_program'],
+      ['keyword', 'END_VAR'],
+    ],
+  );
+  assert.deepStrictEqual(kinds('a : ARRAY[0..3] OF my_type;'), [
+    ['variable', 'a'],
+    ['type', 'ARRAY'],
+    ['number', '0'],
+    ['operator', '..'],
+    ['number', '3'],
+    ['keyword', 'OF'],
+    ['type', 'my_type'],
+  ]);
+  assert.deepStrictEqual(kinds('q : lib.thing := 5;'), [
+    ['variable', 'q'],
+    ['type', 'lib'],
+    ['type', 'thing'],
+    ['operator', ':='],
+    ['number', '5'],
+  ]);
+});
+
+test('a CASE label colon does not turn the next variable into a type', () => {
+  assert.deepStrictEqual(kinds('CASE x OF 1: y := 1; END_CASE;'), [
+    ['keyword', 'CASE'],
+    ['variable', 'x'],
+    ['keyword', 'OF'],
+    ['number', '1'],
+    ['variable', 'y'],
+    ['operator', ':='],
+    ['number', '1'],
+    ['keyword', 'END_CASE'],
+  ]);
 });
 
 console.log(`\n${passed} syntax highlighting tests passed`);

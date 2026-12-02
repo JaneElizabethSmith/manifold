@@ -131,6 +131,12 @@
         ? 'Choose which language tools are shown'
         : `Fixed by the file type${fileName ? ` of ${fileName}` : ''}. Open a plain-text file to switch modes`;
       ed.toolbar.sync();
+      // The header's mode picker redraws from the select; tell it something changed.
+      try {
+        if (typeof els.mode.dispatchEvent === 'function' && typeof Event === 'function') els.mode.dispatchEvent(new Event('modesync'));
+      } catch (e) {
+        // no DOM events here (a test double): nothing to redraw
+      }
     }
 
     ed.mode = {

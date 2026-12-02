@@ -849,6 +849,7 @@
       if (COUNTERS.indexOf(w) >= 0) return parseCall('Counter');
       if (TRIGGERS.indexOf(w) >= 0) return parseCall('Trigger');
       if (BISTABLES.indexOf(w) >= 0) return parseCall('Bistable');
+      if (w === 'SEL') return parseCall('Select');
       if (w === 'BRANCH') return parseBranchGroup();
       if (w === 'JOIN') fail('JOIN must follow a BRANCH block');
 
@@ -910,7 +911,8 @@
           node.type === 'Timer' ||
           node.type === 'Counter' ||
           node.type === 'Trigger' ||
-          node.type === 'Bistable'
+          node.type === 'Bistable' ||
+          node.type === 'Select'
         ) {
           scopeOwner = node.instance;
         } else if (node.type === 'FbCall') {
@@ -1476,6 +1478,7 @@
         case 'Counter':
         case 'Trigger':
         case 'Bistable':
+        case 'Select':
           lead(n, d);
           out.push(tail(ind(d) + n.op + ' ' + n.instance + '(' + args(n.args, n.outputs) + ');', n.trailing));
           break;

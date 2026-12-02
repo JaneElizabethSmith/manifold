@@ -26,6 +26,11 @@
     const source = value && typeof value === 'object' ? value : {};
     const out = emptyDiagram();
     out.layout = source.layout === 'free' ? 'free' : 'locked';
+    // The VAR_OUTPUT column's horizontal position is set only by dragging it (or
+    // seeded once, the first time a free diagram is drawn). It is intentionally
+    // absent until then so older sidecars and untouched diagrams stay unchanged.
+    const columnX = finite(source.outputColumnX, null);
+    if (columnX !== null) out.outputColumnX = Math.round(columnX);
     if (source.blocks && typeof source.blocks === 'object' && !Array.isArray(source.blocks)) {
       Object.keys(source.blocks).forEach((name) => {
         const pos = source.blocks[name];

@@ -94,7 +94,7 @@ function classList() {
   clickHandler({ target: clickTarget });
   if (handlers.select) handlers.select(); // mirror the browser select event after setSelectionRange()
   assert.strictEqual(scrollCalls.length, priorCalls, 'clicking an already-visible element does not move the pane');
-  assert.deepStrictEqual(textarea.focusOptions, { preventScroll: true }, 'diagram clicks do not trigger a browser focus jump');
+  assert.strictEqual(textarea.focusOptions, null, 'diagram clicks do not move focus or a caret into the text');
 }
 
 // Selecting a diagram item also reveals its matching source line with a smooth local scroll.
@@ -121,8 +121,8 @@ function classList() {
   assert.strictEqual(textarea.scrollCalls.length, 0, 'a source line already in view does not scroll again');
 }
 
-// When a line overlay is connected, source.select paints line strips and
-// leaves only a collapsed caret in the textarea instead of creating a native text selection.
+// When a line overlay is connected, source.select paints line strips and leaves the
+// textarea's native caret/selection exactly where it was.
 {
   const textarea = {
     value: Array.from({ length: 30 }, (_, index) => `line ${index + 1}`).join('\n'),
@@ -147,13 +147,12 @@ function classList() {
     highlighted = { lines, options };
   });
   source.select(20, 22);
-  const start = textarea.value.split('\n').slice(0, 19).join('\n').length + 1;
   assert.deepStrictEqual(highlighted, {
     lines: [20, 21, 22],
     options: { scroll: false },
   });
-  assert.strictEqual(textarea.selectionStart, start);
-  assert.strictEqual(textarea.selectionEnd, start, 'the real selection collapses to a caret');
+  assert.strictEqual(textarea.selectionStart, 4, 'the caret does not move to the highlighted line');
+  assert.strictEqual(textarea.selectionEnd, 12, 'the native selection is left alone');
   assert.deepStrictEqual(textarea.scrollCalls[0], {
     top: 16 * sourceModule.LINE_HEIGHT,
     left: 18,

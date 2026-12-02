@@ -196,7 +196,7 @@ test('shared variable table exposes global scope in declaration mode', () => {
   const ast = IL.parse(SAMPLE);
   const table = V.tableOf(ast, { decl: true });
   assert.strictEqual(table.length, 1);
-  assert.strictEqual(table[0].label, 'Global variables');
+  assert.strictEqual(table[0].label, 'VAR_GLOBAL');
   assert.deepStrictEqual(table[0].kinds, ['VAR_GLOBAL']);
   assert.deepStrictEqual(table[0].rows.map((row) => row.name), ['MAX_SPEED']);
 });
@@ -213,7 +213,7 @@ END_VAR;
 `);
   const table = V.tableOf(ast, { decl: true });
   assert.strictEqual(table.length, 1);
-  assert.strictEqual(table[0].label, 'Global variables');
+  assert.strictEqual(table[0].label, 'VAR_GLOBAL');
   assert.deepStrictEqual(table[0].rows.map((row) => row.name), ['PLANT_READY']);
 });
 

@@ -76,7 +76,7 @@ END_CONFIGURATION;`);
   const ast = V.projectVariableAst(project);
   const table = V.tableOf(ast, { decl: true });
   assert.strictEqual(table.length, 1);
-  assert.strictEqual(table[0].label, 'Global variables');
+  assert.strictEqual(table[0].label, 'VAR_GLOBAL');
   assert.deepStrictEqual(table[0].kinds, ['VAR_GLOBAL']);
   assert.deepStrictEqual(table[0].rows.map((row) => row.name), ['start_button', 'cycle_count']);
   assert.strictEqual(table[0].rows[0].kind, 'VAR_GLOBAL');
@@ -146,7 +146,7 @@ test('an IEC 61131 configuration without globals still has an addable global sco
   const ast = V.projectVariableAst(require(path.join(ROOT, 'js/project-file.js')).parse(source));
   const table = V.tableOf(ast, { decl: true });
   assert.strictEqual(table.length, 1);
-  assert.strictEqual(table[0].label, 'Global variables');
+  assert.strictEqual(table[0].label, 'VAR_GLOBAL');
   assert.strictEqual(table[0].rows.length, 0);
   const result = V.tryProjectChange(source, {}, (next, scopes) => V.addVar(next, scopes, 0, 'VAR_GLOBAL'));
   assert.ok(!result.error, result.error);

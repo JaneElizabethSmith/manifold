@@ -132,7 +132,7 @@
         : null;
       if (
         ladderNode &&
-        ['FbCall', 'FunCall', 'Timer', 'Counter', 'Trigger', 'Bistable'].includes(
+        ['FbCall', 'FunCall', 'Timer', 'Counter', 'Trigger', 'Bistable', 'Select'].includes(
           ladderNode.type,
         )
       ) {

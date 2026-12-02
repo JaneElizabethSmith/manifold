@@ -29,6 +29,8 @@
   // graphical handle of the block: click it to select the block, then rename, delete or
   // move it. (A LOOP card carries its `LOOP name` header and is clickable as a whole.)
   const LABEL_H = 26;
+  /** Extra room below a `DIAGRAM name` label before the first FBD block. */
+  const FBD_LABEL_GAP = 8;
   const LABEL_CHAR_W = 8;
   // Tight to the text: the name's box ends at its last letter, so the lock / jump icon hugs it.
   const labelWidth = (text) => text.length * 7.3 + 6;
@@ -85,7 +87,7 @@
           joins: it.body.filter((n) => n.type === 'JoinTransition'),
         });
       } else if (it.type === 'Diagram') {
-        const fbdOpts = Object.assign({}, opts, { variables });
+        const fbdOpts = Object.assign({}, opts, { variables, wireJumps: jumpsFor(opts, it.name) });
         blocks.push({ kind: 'diagram', node: it, layout: fbd.layoutFbd(it, types, fbdOpts) });
       } else if (it.type === 'Loop') {
         blocks.push({ kind: 'loop', node: it });
@@ -227,9 +229,17 @@
       line(rightRail, railTop, rightRail, bottom, 'r') +
       line(LEFT, wireY, LEFT + 6, wireY) +
       body +
-      ladder.railEnds(s, LEFT + 6 + s.w, rightRail, wireY);
+      ladder.railEnds(s, LEFT + 6 + s.w, rightRail, wireY) +
+      ladder.nodesSvg(s, r.line, LEFT, rightRail, wireY);
     return { out, y: bottom + 26 };
   }
+
+  /** Line jumps of one diagram or block: its own setting (opts.wireJumpOverrides) or the global one. */
+  const jumpsFor = (opts, name) => {
+    const own = opts && opts.wireJumpOverrides;
+    if (own && Object.prototype.hasOwnProperty.call(own, name)) return !!own[name];
+    return opts && opts.wireJumps;
+  };
 
   const HOLON_KINDS = { BasicBlock: 'BASIC', CompositeBlock: 'COMPOSITE', ServiceBlock: 'SERVICE' };
 
@@ -245,7 +255,7 @@
       resolveBlock: opts && opts.resolveBlock,
       resolveProgram: opts && opts.resolveProgram,
       resolveType: opts && opts.resolveType,
-      wireJumps: opts && opts.wireJumps,
+      wireJumps: jumpsFor(opts, node.name),
     });
     const top = y + ch + LABEL_H;
     const contentW = Math.max(drawing.w, commentsWidth(commentGroups), labelWidth(label));
@@ -263,7 +273,19 @@
     };
   }
 
-  /** Render a named ST region as a readable, non-editable preview card. */
+  /**
+   * The layout options for the charts of one file: the shared ones plus one gutter, the widest
+   * any chart needs, so every chart's spine sits at the same x.
+   */
+  function sfcOptions(opts, blocks) {
+    const style = opts && opts.returnTransitions;
+    const gutter = Math.max(
+      0,
+      ...blocks.filter((b) => b.kind === 'sfc').map((b) => sfc.gutterOf(b.steps, b.joins, style)),
+    );
+    return Object.assign({}, opts, { gutter });
+  }
+
   function drawLoop(block, y) {
     const node = block.node;
     const comments = commentsOf(node);
@@ -311,6 +333,7 @@
     rungs.forEach((b) => (b.layout = b.plan.layout(grid)));
     // The gap to the right rail mirrors the one between the left rail and the first contact.
     const rightRail = LEFT + 6 + grid.W + 6;
+    const sfcOpts = sfcOptions(opts, blocks);
     let y = 12;
     let out = '';
     // Variable declarations are shown in the drawer above the diagram, not here.
@@ -344,7 +367,8 @@
         drawnW = Math.max(drawnW, drawn.w);
         return;
       }
-      const layout = b.kind === 'sfc' ? sfc.layoutSfc(b.steps, b.joins, opts) : b.layout;
+      const layout =
+        b.kind === 'sfc' ? sfc.layoutSfc(b.steps, b.joins, sfcOpts) : b.layout;
       // Every comment above the chart's steps (or the diagram) is stacked above the drawing.
       // A chart's own comments come first, then those of its steps and joins.
       const commentGroups =
@@ -360,16 +384,18 @@
       const label = labelText(b.kind === 'sfc' ? 'CHART' : 'DIAGRAM', b.node);
       const contentW = Math.max(layout.w, commentsWidth(commentGroups), labelWidth(label));
       const chartX = LEFT;
+      const labelGap = b.kind === 'diagram' ? FBD_LABEL_GAP : 0;
+      const contentTop = y + ch + LABEL_H + labelGap;
       out +=
-        svg.blockFrame(b.node.line, LEFT - 14, y + ch - 2, contentW + 24, LABEL_H + layout.h + 8) +
+        svg.blockFrame(b.node.line, LEFT - 14, y + ch - 2, contentW + 24, LABEL_H + labelGap + layout.h + 8) +
         drawComments(commentGroups, LEFT, y) +
         svg.lineGroup(
           b.node.line,
           svg.hit(LEFT - 4, y + ch, labelWidth(label), LABEL_H - 4) +
             txt(LEFT, y + ch + 17, label, 'b', 'start'),
         ) +
-        layout.draw(chartX, y + ch + LABEL_H);
-      y += ch + LABEL_H + layout.h + 28;
+        layout.draw(chartX, contentTop);
+      y += ch + LABEL_H + labelGap + layout.h + 28;
       drawnW = Math.max(drawnW, LEFT + contentW);
     });
     if (!blocks.length) out += txt(LEFT, y + 20, 'No logic blocks yet.', 'm', 'start');

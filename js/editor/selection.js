@@ -60,10 +60,12 @@
       to: 0, //                                          last source line
       rung: 0, // selected rung (source line of its RUNG keyword)
       pin: null, // selected FBD pin: { b: block, p: pin, d: 'i' | 'o' }
+      rail: null, // selected SFC rail of alternative transitions: the source lines of all its transitions
       output: null, // selected FBD output stub (pin => variable): { pin, target }; its line is the call's
       input: null, // selected FBD input argument (pin := value): { pin, value }; its line is the call's
       clear() {
         this.line = this.from = this.to = this.rung = 0;
+        this.rail = null;
         this.output = null;
         this.input = null;
       },
@@ -217,6 +219,7 @@
       sel.from = sel.to = 0;
       sel.rung = 0;
       sel.pin = null;
+      sel.rail = null;
       sel.output = null;
       sel.input = null;
       del.disabled = true;
@@ -276,7 +279,7 @@
      * a bigger or a hidden part of the drawing (see the cases below). Runs after highlight(), so
      * everything is cleared already for the line that was just selected.
      */
-    function extend(n, scroll) {
+    function extend(n, scroll, preferred) {
       view.querySelectorAll('.bframe.sel, .forrow.sel, .scoperow.sel').forEach((el) => el.classList.remove('sel'));
       // A connection selected in the text is selected in the diagram, all its wires together. A
       // wire that was just clicked keeps its own, single selection.
@@ -343,9 +346,13 @@
           view.querySelectorAll(`g[data-action-line="${sfc.action.line}"]`),
         );
         if (sfc.kind === 'action') {
-          // An ACTION may draw several boxes (one per SCOPE). They all carry the owning
-          // action line, so selecting the ACTION lights every box together.
-          light(boxes, boxes[0]);
+          // A clicked qualifier box is one action box even when several SCOPE boxes share the
+          // ACTION line; text navigation still lights every box of that action together.
+          const clickedBox =
+            preferred &&
+            preferred.classList &&
+            preferred.classList.contains('sfc-action-qualifier');
+          light(clickedBox ? [preferred] : boxes, clickedBox ? preferred : boxes[0]);
         } else if (sfc.kind === 'scope') {
           const labels = Array.from(
             view.querySelectorAll(`.scoperow[data-scope-line="${sfc.scope.line}"]`),
@@ -353,9 +360,13 @@
           // If the label is not drawn (actions hidden), fall back to the boxes of the action.
           light(labels.length ? labels : boxes, labels[0] || boxes[0]);
         } else {
+          const rowGroups = Array.from(
+            view.querySelectorAll(`.sfc-action-row[data-line="${sfc.forLine}"]`),
+          );
           const row = view.querySelector(`.forrow[data-for-line="${sfc.forLine}"]`);
           // If the row is not drawn (e.g. actions are hidden), fall back to the boxes.
-          if (row) light([row]);
+          if (rowGroups.length) light(rowGroups, rowGroups[0]);
+          else if (row) light([row]);
           else light(boxes, boxes[0]);
         }
       }
@@ -633,13 +644,15 @@
     function selectRail(rail) {
       const lines = rail.getAttribute('data-rail').split(' ').map(Number);
       mark(0);
+      // Delete removes every transition the rail joins.
+      sel.rail = lines.filter((n) => n > 0);
+      del.disabled = !sel.rail.length;
       rail.classList.add('sel');
       lines.forEach((n) => {
         const drawn = view.querySelectorAll(`g[data-line="${n}"]`);
         if (drawn.length) drawn[drawn.length - 1].classList.add('sel');
       });
-      focusSource();
-      // Drop the old text selection; the transitions' lines are shown selected instead.
+      // Drop the old native text selection; the transitions' lines are shown selected instead.
       const caret = els.src.selectionStart;
       els.src.setSelectionRange(caret, caret);
       markText(lines);
@@ -685,7 +698,7 @@
       const fromText = !!(options && options.fromText);
       const branchGroup = fromText ? null : branchGroupAtLine(ast, selectedLine);
       highlight(selectedLine, scroll, preferred, branchGroup, fromText);
-      extend(selectedLine, scroll);
+      extend(selectedLine, scroll, preferred);
       // The whole-group source overlay is a response to a graphical click, not merely to
       // placing the caret on the BRANCH keyword in the textarea. Text-originated navigation
       // may still select the corresponding graphical group, but must not paint that overlay.
@@ -745,7 +758,6 @@
       const startLine = Number(comment.getAttribute('data-comment-start-line')) || ownerLine;
       const endLine = Number(comment.getAttribute('data-comment-end-line')) || startLine;
       mark(ownerLine, false);
-      focusSource();
       source.select(startLine, endLine);
       return true;
     }
@@ -802,7 +814,6 @@
         const f = +fanHit.getAttribute('data-from');
         const t = +fanHit.getAttribute('data-to');
         markRange(f, t);
-        focusSource();
         source.select(f, t);
         return;
       }
@@ -839,7 +850,6 @@
       mark(n, false, g);
       if (outTarget) sel.output = { pin: g.getAttribute('data-out-pin'), target: outTarget };
       if (inPin) sel.input = { pin: inPin, value: g.getAttribute('data-in-value') };
-      focusSource();
       if (branchGroup) {
         const lines = branchGroupLines(branchGroup);
         source.select(lines[0], lines[lines.length - 1]);

@@ -29,7 +29,7 @@
     function scopeOwner(node) {
       if (!node) return null;
       if (node.type === 'FbCall') return node.name;
-      if (['FunCall', 'Timer', 'Counter', 'Trigger', 'Bistable'].includes(node.type))
+      if (['FunCall', 'Timer', 'Counter', 'Trigger', 'Bistable', 'Select'].includes(node.type))
         return node.instance;
       return null;
     }

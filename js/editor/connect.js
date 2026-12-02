@@ -95,11 +95,13 @@
     }
 
     function setActive(on) {
+      const wasActive = state.active;
       state.active = !!on && ed.mode.get() === 'proj';
       state.pending = null;
       paint();
       if (ed.floating) ed.floating.refresh();
       if (state.active) ed.info('Connect element: click a task (or BACKGROUND) and a program instance, or a mapped block and a resource. Esc stops.');
+      else if (wasActive && ed.restoreStatus) ed.restoreStatus();
     }
 
     function join(keyA, keyB, at) {

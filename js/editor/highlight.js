@@ -12,6 +12,8 @@
  *   keyword   #c586c0  control words and instructions (VAR, RUNG, XIC, CTUD, IF, ...)
  *   operator  #c586c0  :=, =>, .., <>, >=, <=, **, +, -, *, /, =, <, >
  *   type      #4ec9b0  data, function-block and event types (bool, time, ctud, manage, ...)
+ *                       and SFC action qualifiers after ACTION (NOW, SET, STO DEL, ...)
+ *   boolean   #569cd6  TRUE and FALSE, the blue VS Code uses for boolean literals
  *   variable  #9cdcfe  every other name (variables, instances, pins, steps, ...)
  *   number    #b5cea8  250, 1, 10.0, and the index in array[80]
  *   string    #ce9178  ordinary string text, including its quotes
@@ -55,7 +57,7 @@
     // structured text
     'IF', 'THEN', 'ELSIF', 'ELSE', 'END_IF', 'CASE', 'OF', 'END_CASE',
     'WHILE', 'DO', 'END_WHILE', 'REPEAT', 'UNTIL', 'END_REPEAT', 'BY',
-    'EXIT', 'CONTINUE', 'RETURN', 'AND', 'OR', 'XOR', 'MOD', 'TRUE', 'FALSE',
+    'EXIT', 'CONTINUE', 'RETURN', 'AND', 'OR', 'XOR', 'MOD',
     // project files (.iec)
     'CONFIGURATION', 'END_CONFIGURATION', 'RESOURCE', 'END_RESOURCE', 'ON',
     'TASK', 'DEVICE', 'END_DEVICE', 'APPLICATION', 'END_APPLICATION', 'MAP',
@@ -67,7 +69,7 @@
   // so these match exactly rather than in any case.
   const FUNCTION_BLOCKS = [
     'TON', 'TOF', 'TP', 'RTO', 'TONR', 'TOFR', 'RTOR',
-    'CTU', 'CTD', 'CTUD', 'R_TRIG', 'F_TRIG', 'SR', 'RS',
+    'CTU', 'CTD', 'CTUD', 'R_TRIG', 'F_TRIG', 'SR', 'RS', 'SEL',
   ];
 
   // Data types, function-block types and event types, matched in any case.
@@ -75,23 +77,46 @@
     'BOOL', 'SINT', 'INT', 'DINT', 'LINT', 'USINT', 'UINT', 'UDINT', 'ULINT',
     'BYTE', 'WORD', 'DWORD', 'LWORD', 'REAL', 'LREAL', 'TIME', 'STRING', 'WSTRING', 'ARRAY',
     'TON', 'TOF', 'TP', 'RTO', 'TONR', 'TOFR', 'RTOR',
-    'CTU', 'CTD', 'CTUD', 'R_TRIG', 'F_TRIG', 'SR', 'RS',
+    'CTU', 'CTD', 'CTUD', 'R_TRIG', 'F_TRIG', 'SR', 'RS', 'SEL',
+    // Built-in FBD gate block types. AND, OR, NOT and XOR are also ST keywords, so
+    // their type colour is chosen contextually when they appear in a type position.
+    'AND', 'OR', 'NOT', 'NAND', 'NOR', 'XOR', 'XNOR', 'IMPLY', 'NIMPLY',
   ];
 
   // IEC 61499 event types are written in lower case, so they match exactly.
   const EVENT_TYPES = ['manage', 'call', 'respond'];
 
+  // The word (or two-word combination) after ACTION in an SFC is an action qualifier and
+  // uses the same teal as a type. Only known qualifiers switch colour, so an ECC
+  // `ACTION algorithm_name` keeps its ordinary variable colour.
+  const ACTION_QUALIFIERS = new Set(['NOW', 'SET', 'RST', 'PUL', 'LIM', 'DEL', 'STO']);
+  const ACTION_QUALIFIER_FOLLOW = {
+    STO: ['DEL', 'LIM'],
+    DEL: ['STO'],
+    PUL: ['RIS', 'FAL'],
+  };
+
   const MULTI_OPERATORS = [':=', '=>', '..', '<>', '>=', '<=', '**'];
   const SINGLE_OPERATORS = '+-*/=<>';
 
+  const BOOLEANS = ['TRUE', 'FALSE'];
   const KEYWORD_SET = new Set(KEYWORDS);
   const FUNCTION_BLOCK_SET = new Set(FUNCTION_BLOCKS);
   const TYPE_SET = new Set(TYPES);
   const EVENT_TYPE_SET = new Set(EVENT_TYPES);
+  const BOOLEAN_SET = new Set(BOOLEANS);
 
   /** The token class of an identifier: a keyword, a type, or an ordinary name. */
-  function classify(word) {
+  function classify(word, typePosition, declaredType) {
+    if (BOOLEAN_SET.has(word.toUpperCase())) return 'boolean';
     if (FUNCTION_BLOCK_SET.has(word)) return 'keyword';
+    // Some built-in FBD block types share their spelling with ST operators (notably
+    // `or`). In a declaration such as `unload_or : or`, the type position wins; in
+    // an expression such as `a OR b`, the same word remains a keyword.
+    if (typePosition && TYPE_SET.has(word.toUpperCase())) return 'type';
+    // The name after the colon of a declaration (`x : some_struct_type`) is a type, even a
+    // user-defined one that no list knows. Control words keep their keyword colour.
+    if (declaredType && !KEYWORD_SET.has(word.toUpperCase())) return 'type';
     if (KEYWORD_SET.has(word.toUpperCase())) return 'keyword';
     if (TYPE_SET.has(word.toUpperCase())) return 'type';
     if (EVENT_TYPE_SET.has(word)) return 'type';
@@ -109,6 +134,7 @@
     keyword: 'hl-kw',
     operator: 'hl-op',
     type: 'hl-type',
+    boolean: 'hl-bool',
     variable: 'hl-var',
     number: 'hl-num',
     string: 'hl-str',
@@ -119,8 +145,8 @@
 
   /**
    * Splits `text` into segments that together cover it exactly, each with a `kind` of
-   * 'keyword', 'operator', 'type', 'variable', 'number', 'string', 'escape', 'comment'
-   * or null (whitespace and punctuation).
+   * 'keyword', 'operator', 'type', 'boolean', 'variable', 'number', 'string', 'escape',
+   * 'comment' or null (whitespace and punctuation).
    */
   function tokenize(text) {
     const value = String(text == null ? '' : text);
@@ -128,6 +154,14 @@
     let plain = '';
     let i = 0;
     const n = value.length;
+    let expectingType = false;
+    let insideArrayType = false;
+    // true when the colon that set `expectingType` follows a name (`name : type`), as opposed
+    // to a CASE label (`1: x := 1;`), whose following word is an ordinary variable
+    let declaration = false;
+    let lastKind = null; // the kind of the last coloured token, comments aside
+    let actionQualifier = false; // an ACTION keyword just ended: its qualifier follows
+    let qualifierFollower = null; // a two-word qualifier such as STO DEL is half way
 
     const flush = () => {
       if (plain) {
@@ -138,6 +172,7 @@
     const push = (kind, part) => {
       flush();
       out.push({ kind, text: part });
+      if (kind !== 'comment') lastKind = kind;
     };
 
     while (i < n) {
@@ -207,7 +242,39 @@
         let j = i + 1;
         while (j < n && isIdentPart(value[j])) j++;
         const word = value.slice(i, j);
-        push(classify(word), word);
+        const upper = word.toUpperCase();
+        let kind;
+        if (actionQualifier) {
+          actionQualifier = false;
+          if (ACTION_QUALIFIERS.has(upper)) {
+            kind = 'type';
+            qualifierFollower = ACTION_QUALIFIER_FOLLOW[upper] || null;
+          } else {
+            kind = classify(word, expectingType, expectingType && declaration);
+            qualifierFollower = null;
+          }
+        } else if (qualifierFollower && qualifierFollower.indexOf(upper) >= 0) {
+          kind = 'type';
+          qualifierFollower = null;
+        } else {
+          qualifierFollower = null;
+          kind = classify(word, expectingType, expectingType && declaration);
+          if (upper === 'ACTION') actionQualifier = true;
+        }
+        push(kind, word);
+
+        if (expectingType) {
+          // ARRAY is itself the declared type, but its element type follows OF.
+          insideArrayType = upper === 'ARRAY';
+          // A qualified type (`library.type`) stays one type name.
+          const qualified = value[j] === '.' && isIdentStart(value[j + 1] || '');
+          expectingType = qualified;
+          if (!qualified) declaration = false;
+        } else if (insideArrayType && upper === 'OF') {
+          expectingType = true;
+          declaration = true;
+          insideArrayType = false;
+        }
         i = j;
         continue;
       }
@@ -235,6 +302,11 @@
       const two = value.slice(i, i + 2);
       if (MULTI_OPERATORS.indexOf(two) >= 0) {
         push('operator', two);
+        if (two === ':=') {
+          expectingType = false;
+          declaration = false;
+          insideArrayType = false;
+        }
         i += 2;
         continue;
       }
@@ -242,6 +314,26 @@
         push('operator', ch);
         i++;
         continue;
+      }
+
+      // A single colon introduces a declared type (`name : type`). The `:=`
+      // assignment operator has already been consumed above and does not enter
+      // this state. Comments and whitespace leave the state intact.
+      if (ch === ':') {
+        declaration = lastKind === 'variable';
+        plain += ch;
+        expectingType = true;
+        insideArrayType = false;
+        i++;
+        continue;
+      }
+
+      if (ch === ';') {
+        expectingType = false;
+        declaration = false;
+        insideArrayType = false;
+        actionQualifier = false;
+        qualifierFollower = null;
       }
 
       plain += ch;

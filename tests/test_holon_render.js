@@ -25,9 +25,9 @@ const example = (f) => fs.readFileSync(path.join(__dirname, '..', 'examples', f)
 const node = (f) => IL.parse(example(f)).items[0];
 const count = (text, re) => (text.match(re) || []).length;
 
-const basic = node('holon-block-basic.hd');
-const composite = node('holon-block-composite.hd');
-const service = node('holon-block-service.hd');
+const basic = node('holon-basic.hd');
+const composite = node('holon-composite.hd');
+const service = node('holon-service.hd');
 
 test('a BASIC block has one selectable row per event and variable', () => {
   const r = holon.renderHolon(basic, {});
@@ -185,7 +185,7 @@ test('an unresolved instance shows the pins the wires use; a resolved one shows 
   const unresolved = holon.renderHolon(composite, {});
   assert.ok(unresolved.out.includes('hd-unresolved'));
   assert.ok(!unresolved.out.includes('client_request_event'));
-  const resolved = holon.renderHolon(composite, { resolveBlock: (n) => (n === 'holon_block_basic' ? basic : null) });
+  const resolved = holon.renderHolon(composite, { resolveBlock: (n) => (n === 'holon_basic' ? basic : null) });
   assert.ok(!resolved.out.includes('hd-unresolved'));
   assert.ok(resolved.out.includes('client_request_event'));
   assert.ok(resolved.h >= unresolved.h);
@@ -228,6 +228,16 @@ test('a COMPOSITE persists manual orthogonal wire bends and exposes draggable ro
   assert.ok(r.out.includes('data-wire-kind="event"'), 'the event-wire handle group records its wire kind');
   assert.ok(/class="hd-wire-handles"[^>]*data-line="\d+"/.test(r.out), 'wire handles retain the source line for selection');
   assert.ok(r.out.indexOf('hd-route-handle') > r.out.indexOf('hd-jump-arch'), 'route handles are painted above crossing bridges');
+});
+
+test('a COMPOSITE draws a line-jump bridge for the default event/data crossing', () => {
+  const withJumps = holon.renderHolon(composite, {});
+  const withoutJumps = holon.renderHolon(composite, { wireJumps: false });
+  assert.ok(
+    withJumps.out.includes('d="M135 147 Q141 134.4 147 147"'),
+    'the default left-side event/data crossing displays its bridge',
+  );
+  assert.ok(!withoutJumps.out.includes('hd-jump-arch'), 'the shared line-jumps toggle still disables bridges');
 });
 
 test('a COMPOSITE shows line-jump bridges at crossings and respects the shared toggle', () => {

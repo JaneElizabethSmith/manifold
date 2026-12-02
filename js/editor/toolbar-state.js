@@ -104,18 +104,20 @@
     const branch = sel.from && ast ? q.findBranch(ast, sel.from, sel.to) : null;
     const sf = sel.line && ast ? q.sfcAt(ast, sel.line) : null;
     const inStep = !!(sf && ['step', 'tr', 'act'].includes(sf.k));
+    const inAction = !!(sf && ['act', 'scope'].includes(sf.k));
     // Keep the step pickers on the selected node's chart before filling in its values.
     if (ast && ed.sfc && ed.sfc.fillSteps) ed.sfc.fillSteps(ast);
     const stepCount = ast ? q.stepsOf(ast, q.activeChart(ast, sel.line)).length : 0;
     els.sinit.disabled = !(sf && sf.k === 'step');
-    els.atr.disabled = els.aact.disabled = !inStep;
+    els.atr.disabled = !inStep;
+    els.aact.disabled = !inAction;
     els.utr.disabled = !(sf && sf.k === 'tr');
-    els.uact.disabled = !(sf && sf.k === 'act');
+    els.uact.disabled = !inAction;
     if (els.sfcForkTargets) els.sfcForkTargets.disabled = !inStep;
     if (els.sfcJoinSources) els.sfcJoinSources.disabled = stepCount < 2 && !(sf && sf.k === 'join');
     if (els.sfcJoinTargets) els.sfcJoinTargets.disabled = stepCount < 1 && !(sf && sf.k === 'join');
-    els.sfcActionValue.disabled = !inStep;
-    if (els.sfcActionTargets) els.sfcActionTargets.disabled = !inStep;
+    els.sfcActionValue.disabled = !inAction;
+    if (els.sfcActionTargets) els.sfcActionTargets.disabled = !inAction;
     els.sfcActionValue.value = '';
     if (els.sfcActionTargets) els.sfcActionTargets.value = '';
     if (sf && sf.k === 'tr') {
@@ -143,10 +145,11 @@
         }
       });
     }
-    if (sf && sf.k === 'act') {
-      els.sq.value = sf.n.qual;
-      els.sc.value = sf.n.time || '';
-      const targets = sf.n.targets || [];
+    if (sf && (sf.k === 'act' || sf.k === 'scope')) {
+      const action = sf.k === 'scope' ? sf.action : sf.n;
+      els.sq.value = action.qual;
+      els.sc.value = action.time || '';
+      const targets = (sf.k === 'scope' ? sf.n.targets : action.targets) || [];
       const firstTarget = targets[0];
       if (firstTarget) els.nm.value = firstTarget.target;
       els.sfcActionValue.value = firstTarget && firstTarget.value !== null ? firstTarget.value : '';

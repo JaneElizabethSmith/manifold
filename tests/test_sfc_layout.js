@@ -89,12 +89,16 @@ const loopLayout = layoutSfc(
   [],
 );
 const loopSvg = loopLayout.draw(0, 0);
-assert.strictEqual(
-  textPosition(loopSvg, 'idle').x,
-  278,
-  'a chart with a backward loop keeps its main flow left-anchored after the reserved return gutter',
+// The return lane is the chart's left edge; the label column and the spine follow it.
+const laneWire = loopSvg.match(/<line [^>]*x1="8" y1="[0-9.]+" x2="8"/);
+assert(laneWire, 'the return lane sits on the left edge of the chart');
+const loopIdleX = textPosition(loopSvg, 'idle').x;
+assert(loopIdleX > 100 && loopIdleX < 200, 'the main flow follows the lane and its label column');
+assert(
+  textPosition(loopSvg, 'stop').x > 8 && textPosition(loopSvg, 'stop').x < loopIdleX - 58,
+  'the condition label sits between the lane and the spine',
 );
-assert(loopLayout.w > 300, 'backward jumps should reserve a left annotation gutter');
+assert(loopLayout.w > 240, 'backward jumps should reserve a left annotation gutter');
 assert(
   loopSvg.includes('class="arrowhead"') && loopSvg.includes('>stop</text>'),
   'backward transitions should loop back with an arrowhead by default',
@@ -189,17 +193,17 @@ assert(
   stoppingReturn.arrowY < runningReturn.arrowY,
   'return arrowheads at a shared destination should follow the same nested route order',
 );
-const outerLaneX = Math.min(runningReturn.laneX, stoppingReturn.laneX);
+const innerLaneX = Math.max(runningReturn.laneX, stoppingReturn.laneX);
 const overloadLabel = conditionPosition(twoReturnsSvg, 'overload');
 const timeoutLabel = conditionPosition(twoReturnsSvg, 'timeout');
 assert(
-  overloadLabel.x < outerLaneX - 8 && timeoutLabel.x < outerLaneX - 8,
-  'return condition labels must stay left of every loop lane',
+  overloadLabel.x > innerLaneX + 8 && timeoutLabel.x > innerLaneX + 8,
+  'return condition labels must stay right of every loop lane',
 );
 assert.strictEqual(
   overloadLabel.x,
   timeoutLabel.x,
-  'return condition labels should share a common right edge outside the outermost lane',
+  'return condition labels should share a common left edge beside the innermost lane',
 );
 assert(
   Math.abs(
@@ -306,13 +310,66 @@ const qsvg = layoutSfc(
   nodesOf(qa).filter((x) => x.type === 'Step'),
   [],
 ).draw(0, 0);
-['>N<', '>SD T#1s<', '>P1<', '>P0<', '>L T#5s<'].forEach((l) =>
+['>N<', '>P1<', '>P0<'].forEach((l) =>
   assert(qsvg.includes(l), 'missing action label ' + l),
+);
+['>SD<', '>T#1s<', '>L<', '>T#5s<'].forEach((l) =>
+  assert(qsvg.includes(l), 'missing qualifier or duration ' + l),
+);
+assert(
+  /<g class="sfc-qualifier-time"[^>]*><rect class="hit"[^>]*\/><rect class="bx"[^>]*\/><text class="sfc-qualifier-time-text"/.test(
+    qsvg,
+  ),
+  'the duration is its own rectangular box beside the qualifier letter',
+);
+assert(
+  !qsvg.includes('sfc-qualifier-time-bg'),
+  'the duration is no longer a pill inside the letter box',
+);
+const qualifierWidths = Array.from(
+  qsvg.matchAll(
+    /<g class="sfc-action-qualifier"[^>]*><rect class="hit"[^>]*\/><rect class="bx"[^>]* width="([^"]+)"/g,
+  ),
+  (match) => match[1],
+);
+assert.strictEqual(qualifierWidths.length, 5, 'each action draws a qualifier box');
+assert.strictEqual(
+  new Set(qualifierWidths).size,
+  1,
+  'every qualifier letter box keeps the same width, so L and DS stack consistently',
+);
+assert(
+  qsvg.includes('data-sfc-action-time'),
+  'the duration can be selected and edited on its own',
 );
 assert(
   !qsvg.includes('>NOW<') && !qsvg.includes('STO DEL'),
   'IL keywords must not appear in the graphic',
 );
+// The qualifier box and the FOR block are separately selectable elements carrying different
+// source lines: the left one the ACTION line, each right row its FOR line.
+const firstActionStep = nodesOf(qa)[0];
+const firstAction = firstActionStep.body.find((node) => node.type === 'Action');
+const firstActionTarget = firstAction.targets[0];
+assert(
+  qsvg.includes(
+    `<g class="sfc-action-qualifier" data-line="${firstAction.line}" data-action-line="${firstAction.line}" data-sfc-action-line="${firstAction.line}" data-sfc-action-box="${firstActionStep.line}:0" data-sfc-action-scope="0" data-sfc-step-line="${firstActionStep.line}">`,
+  ),
+  'the qualifier box is its own element on the ACTION line',
+);
+assert(
+  qsvg.includes(
+    `<g class="sfc-action-body" data-line="${firstActionTarget.line}" data-action-body-line="${firstAction.line}" data-sfc-action-line="${firstAction.line}" data-sfc-action-box="${firstActionStep.line}:0" data-sfc-action-scope="0" data-sfc-step-line="${firstActionStep.line}">`,
+  ),
+  'the FOR block is its own element on the FOR line',
+);
+assert(
+  qsvg.includes(
+    `<g class="sfc-action-row" data-line="${firstActionTarget.line}" data-for-line="${firstActionTarget.line}">`,
+  ),
+  'each FOR row has its own selectable element',
+);
+assert.match(qsvg, /data-sfc-action-line="\d+"/, 'action boxes expose their line for dragging');
 
 // SCOPE action boxes must retain the assignment as well as the pin and target.
 const scopedAssignment = parseSfc(`INITIAL STEP ramp_up
@@ -343,9 +400,16 @@ assert(
 const scopedStepNode = nodesOf(scopedAssignment).find((x) => x.type === 'Step');
 const scopedAction = scopedStepNode.body[0];
 const boxMatches = scopedSvg.match(
-  new RegExp(`<g data-line="${scopedAction.line}" data-action-line="${scopedAction.line}">`, 'g'),
+  new RegExp(
+    `<g class="sfc-action-qualifier" data-line="${scopedAction.line}" data-action-line="${scopedAction.line}" data-sfc-action-line="${scopedAction.line}" data-sfc-action-box="[^"]+" data-sfc-action-scope="[^"]+" data-sfc-step-line="${scopedStepNode.line}">`,
+    'g',
+  ),
 ) || [];
-assert.strictEqual(boxMatches.length, 2, 'one box per SCOPE of the action');
+assert.strictEqual(boxMatches.length, 2, 'one qualifier box per SCOPE of the action');
+const actionBoxKeys = new Set(
+  Array.from(scopedSvg.matchAll(/data-sfc-action-box="([^"]+)"/g), (match) => match[1]),
+);
+assert.strictEqual(actionBoxKeys.size, 2, 'each SCOPE box is individually draggable');
 scopedAction.scopes.forEach((scope) => {
   assert(
     scopedSvg.includes(`class="scoperow" data-scope-line="${scope.line}"`),
@@ -549,7 +613,7 @@ const wideLayout = layoutSfc(wideSteps, []);
 const wideSvg = wideLayout.draw(0, 0);
 const bxRects = [
   ...wideSvg.matchAll(
-    /<rect class="bx" x="([\d.-]+)" y="([\d.-]+)" width="([\d.-]+)" height="([\d.-]+)"\/>/g,
+    /<rect class="bx" x="([\d.-]+)" y="([\d.-]+)" width="([\d.-]+)" height="([\d.-]+)"(?: rx="[\d.]+")?\/>/g,
   ),
 ].map((m) => ({ x: Number(m[1]), y: Number(m[2]), w: Number(m[3]), h: Number(m[4]) }));
 const rightmostBox = Math.max(...bxRects.map((r) => r.x + r.w));
@@ -645,7 +709,7 @@ console.log('ok   long comments do not recenter charts, and hiding actions prese
   const svg = stackedLayout.draw(0, 0);
   const rects = [
     ...svg.matchAll(
-      /<rect class="bx" x="([\d.-]+)" y="([\d.-]+)" width="([\d.-]+)" height="([\d.-]+)"\/>/g,
+      /<rect class="bx" x="([\d.-]+)" y="([\d.-]+)" width="([\d.-]+)" height="([\d.-]+)"(?: rx="[\d.]+")?\/>/g,
     ),
   ].map((m) => ({ x: +m[1], y: +m[2], w: +m[3], h: +m[4] }));
   const aTop = textPosition(svg, 'a').y - 25;
@@ -717,4 +781,212 @@ END_STEP;`);
     assert.strictEqual(groups.length, 1, 'each transition mark is the only element of its line');
     assert(/<text/.test(groups[0].split('</g>')[0]), 'and it carries the condition text');
   });
+}
+
+// Connection nodes: one on each side of every forward transition, hidden until requested.
+{
+  const ast = parseSfc(`INITIAL STEP a
+    TRANSITION TO b WHEN go;
+END_STEP;
+STEP b
+END_STEP;`);
+  const withNodes = renderProgram(ast, { nodes: true });
+  const withoutNodes = renderProgram(ast, { nodes: false });
+  const nodes = withNodes.match(/class="sfc-node"/g) || [];
+  assert.strictEqual(nodes.length, 3, 'before-step, target-side and after-step nodes');
+  assert.match(withNodes, /data-sfc-node="before-step"/);
+  assert.match(withNodes, /data-sfc-node="transition-target"/);
+  assert.match(withNodes, /data-sfc-node="after-step"/);
+  assert.doesNotMatch(withNodes, /data-sfc-node="transition-source"/);
+  assert.match(withNodes, /data-sfc-step-line="\d+"/, 'steps expose their line for Shift-drag swapping');
+  assert.match(withNodes, /data-sfc-condition-line="\d+"/, 'conditions are draggable marks');
+  assert(!/class="sfc-node"/.test(withoutNodes), 'nodes are only rendered when requested');
+}
+
+// Forks and joins each keep one node just behind their transition tick.
+{
+  const forkAst = parseSfc(`INITIAL STEP a
+    TRANSITION TO (b, c) WHEN go;
+END_STEP;
+STEP b
+END_STEP;
+STEP c
+END_STEP;`);
+  const forkSvg = renderProgram(forkAst, { nodes: true });
+  assert.match(forkSvg, /data-sfc-node="transition-after"/, 'a fork keeps one node behind its tick');
+
+  const joinAst = parseSfc(`INITIAL STEP a
+    TRANSITION TO (b, c) WHEN go;
+END_STEP;
+STEP b
+END_STEP;
+STEP c
+END_STEP;
+TRANSITION FROM (b, c) TO d WHEN done;
+STEP d
+END_STEP;`);
+  const joinSvg = renderProgram(joinAst, { nodes: true });
+  assert.doesNotMatch(
+    joinSvg,
+    /data-sfc-node="join-after"/,
+    'a join with one target has a single node (target side), like a plain transition',
+  );
+  assert.match(joinSvg, /data-sfc-branch="[^"]+"/, 'parallel branch contents are tagged for dragging');
+  assert.match(joinSvg, /data-sfc-branch-index="0"/);
+  assert.match(joinSvg, /data-sfc-branch-index="1"/);
+  const branchKeys = new Set(
+    Array.from(joinSvg.matchAll(/data-sfc-branch="([^"]+)"/g), (match) => match[1]),
+  );
+  assert.strictEqual(branchKeys.size, 2, 'each parallel branch has its own drag key');
+  const branching = renderProgram(
+    IL.parse(readExample(path.join(ROOT, 'examples/branching.sfc'))),
+    { nodes: true },
+  );
+  assert.match(branching, /data-sfc-source-kind="alternatives"/);
+  assert.match(branching, /data-sfc-source-kind="transition"/);
+  assert.strictEqual(
+    (joinSvg.match(/data-sfc-node="join-target"/g) || []).length,
+    1,
+    'exactly one node sits between the join condition and its target',
+  );
+
+  const joinForkAst = parseSfc(`INITIAL STEP a
+    TRANSITION TO (b, c) WHEN go;
+END_STEP;
+STEP b
+END_STEP;
+STEP c
+END_STEP;
+TRANSITION FROM (b, c) TO (d, e) WHEN done;
+STEP d
+END_STEP;
+STEP e
+END_STEP;`);
+  assert.match(
+    renderProgram(joinForkAst, { nodes: true }),
+    /data-sfc-node="join-after"/,
+    'a join that forks again keeps one node behind its condition',
+  );
+}
+
+// A step that is only jumped back to still gets the node above it (initial steps in loops).
+{
+  const loopAst = parseSfc(`INITIAL STEP idle
+    TRANSITION TO running WHEN start_pb;
+END_STEP;
+STEP running
+    TRANSITION TO idle WHEN stop_pb;
+END_STEP;`);
+  const svg = renderProgram(loopAst, { nodes: true });
+  assert.match(
+    svg,
+    /data-sfc-node="before-step"[^>]*data-sfc-target="idle"/,
+    'the initial step keeps its top node although a return jump arrives at it',
+  );
+}
+
+// Branches that meet at a join line up: the sources share one row and keep their columns,
+// even when one branch has an extra step.
+{
+  const ast = parseSfc(`INITIAL STEP a
+    TRANSITION TO (b, c) WHEN go;
+END_STEP;
+STEP b
+    TRANSITION TO b2 WHEN t1;
+END_STEP;
+STEP c
+    TRANSITION TO c_done WHEN t2;
+END_STEP;
+STEP b2
+    TRANSITION TO b_done WHEN TRUE;
+END_STEP;
+STEP b_done
+END_STEP;
+STEP c_done
+END_STEP;
+TRANSITION FROM (b_done, c_done) TO d WHEN done;
+STEP d
+END_STEP;`);
+  const svg = renderProgram(ast, { nodes: false });
+  const at = (name) => {
+    const m = svg.match(new RegExp(`<text class="b" x="([0-9.]+)" y="([0-9.]+)"[^>]*>${name}<`));
+    return { x: Number(m[1]), y: Number(m[2]) };
+  };
+  assert.strictEqual(at('b_done').y, at('c_done').y, 'join sources share a row');
+  assert.strictEqual(at('b2').x, at('b').x, 'a lone step keeps its branch column');
+  assert.strictEqual(at('c_done').x, at('c').x, 'the other branch keeps its column too');
+  assert(at('b').x !== at('c').x, 'the branches stay side by side');
+}
+
+// Alternatives that converge on one step share a rail. Each converging edge has its own node on
+// its own branch, above the rail, instead of two nodes stacked above the target.
+{
+  const ast = IL.parse(`CHART c
+INITIAL STEP S1
+\tTRANSITION TO S2 WHEN t1;
+\tTRANSITION TO S5 WHEN t2;
+END_STEP;
+STEP S2
+\tTRANSITION TO S4 WHEN t3;
+END_STEP;
+STEP S5
+\tTRANSITION TO S3 WHEN t5;
+END_STEP;
+STEP S3
+\tTRANSITION TO S4 WHEN t4;
+END_STEP;
+STEP S4
+END_STEP;
+END_CHART;
+`);
+  const svg = renderProgram(ast, { nodes: true });
+  const toNodes = Array.from(
+    svg.matchAll(
+      /<g class="sfc-node" data-sfc-node="transition-target" data-sfc-line="(\d+)" data-sfc-target="S4">.*?<circle class="sfc-node-dot" cx="([^"]+)" cy="([^"]+)"/g,
+    ),
+  ).map((m) => ({ line: m[1], x: Number(m[2]), y: Number(m[3]) }));
+  assert.strictEqual(toNodes.length, 2, 'both edges into S4 have a node');
+  assert.notStrictEqual(toNodes[0].x, toNodes[1].x, 'the nodes sit on different branches');
+  const s4 = textPosition(svg, 'S4');
+  ['t3', 't4'].forEach((label) => {
+    const mark = conditionPosition(svg, label);
+    // The condition text sits right of its branch, so the branch is the node nearest to it.
+    const own = toNodes.slice().sort((p, q) => Math.abs(p.x - mark.x) - Math.abs(q.x - mark.x))[0];
+    assert(own.y > mark.y, `the node of ${label} is below its transition mark`);
+    assert(own.y < s4.y - 30, `the node of ${label} sits above the rail, not on S4`);
+  });
+}
+
+// Dragging an alternative branch moves the whole branch: its steps, and every wire and condition
+// between the divergence rail and the merge rail, so each carries the branch's key.
+{
+  const ast = IL.parse(`CHART c
+INITIAL STEP S1
+\tTRANSITION TO S5 WHEN t1;
+\tTRANSITION TO S3 WHEN t2;
+END_STEP;
+STEP S5
+\tTRANSITION TO S2 WHEN mid;
+END_STEP;
+STEP S2
+\tTRANSITION TO S4 WHEN t3;
+END_STEP;
+STEP S3
+\tTRANSITION TO S4 WHEN t4;
+END_STEP;
+STEP S4
+END_STEP;
+END_CHART;
+`);
+  const svg = renderProgram(ast, {});
+  const branchOf = (label) => {
+    const before = svg.slice(0, svg.indexOf('>' + label + '<'));
+    const all = Array.from(before.matchAll(/<g[^>]*data-sfc-branch="([^"]+)"/g));
+    return all.length ? all[all.length - 1][1] : null;
+  };
+  const left = branchOf('t1');
+  const right = branchOf('t2');
+  assert(left && right && left !== right, 'the two alternative branches have different keys');
+  ['mid', 't3'].forEach((label) => assert.strictEqual(branchOf(label), left, label));
+  assert.strictEqual(branchOf('t4'), right);
 }

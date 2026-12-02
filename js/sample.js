@@ -8,7 +8,17 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
-  const SAMPLE = `FUNCTION_BLOCK pid_controller_user
+  const SAMPLE = `FUNCTION_BLOCK error_real
+	VAR_INPUT
+		in1 : real;
+		in2 : real;
+	END_VAR;
+	VAR_OUTPUT
+		out : real;
+	END_VAR;
+END_FUNCTION_BLOCK;
+
+FUNCTION_BLOCK pid_controller_user
 	VAR_INPUT
 		error : real;
 		kp : real;

@@ -22,9 +22,9 @@ const block = (src) => IL.parse(src).items[0];
 const fails = (src, re) => assert.throws(() => IL.parse(src), (e) => e instanceof IL.ParseError && re.test(e.message));
 const codes = (d) => d.map((x) => x.code);
 
-const basicSrc = example('holon-block-basic.hd');
-const compositeSrc = example('holon-block-composite.hd');
-const serviceSrc = example('holon-block-service.hd');
+const basicSrc = example('holon-basic.hd');
+const compositeSrc = example('holon-composite.hd');
+const serviceSrc = example('holon-service.hd');
 
 test('the three example files round-trip exactly', () => {
   [basicSrc, compositeSrc, serviceSrc].forEach((src) => assert.strictEqual(IL.print(IL.parse(src), { sortConnects: true }), src));
@@ -33,7 +33,7 @@ test('the three example files round-trip exactly', () => {
 test('a BASIC block parses into events, variables, an ECC and connections', () => {
   const b = block(basicSrc);
   assert.strictEqual(b.type, 'BasicBlock');
-  assert.strictEqual(b.name, 'holon_block_basic');
+  assert.strictEqual(b.name, 'holon_basic');
   const kinds = b.body.map((i) => i.type);
   assert.deepStrictEqual(kinds, ['EventBlock', 'EventBlock', 'VarBlock', 'VarBlock', 'VarBlock', 'Chart', 'Connect', 'Connect', 'Connect', 'Connect', 'Connect']);
   assert.deepStrictEqual(
@@ -132,7 +132,7 @@ test('missing end keywords and stray words are reported', () => {
 test('the example BASIC block and its composite validate cleanly', () => {
   const basic = block(basicSrc);
   assert.deepStrictEqual(V.validateHolon(basic), []);
-  const resolve = (n) => (n === 'holon_block_basic' ? basic : null);
+  const resolve = (n) => (n === 'holon_basic' ? basic : null);
   assert.deepStrictEqual(V.validateHolon(block(compositeSrc), { resolve }), []);
 });
 
@@ -224,8 +224,8 @@ test('two wired input events of one instance warn about simultaneous events', ()
 
 test('a SERVICE block can be an instance in a COMPOSITE', () => {
   const svc = block(serviceSrc);
-  const c = block('COMPOSITE c\n\tEVENT_INPUT\n\t\tgo : manage;\n\tEND_EVENT;\n\tVAR\n\t\ts : holon_block_service;\n\tEND_VAR;\n\tCONNECT FROM self.go TO s.initialization_event;\nEND_COMPOSITE;\n');
-  assert.deepStrictEqual(V.validateHolon(c, { resolve: (n) => (n === 'holon_block_service' ? svc : null) }), []);
+  const c = block('COMPOSITE c\n\tEVENT_INPUT\n\t\tgo : manage;\n\tEND_EVENT;\n\tVAR\n\t\ts : holon_service;\n\tEND_VAR;\n\tCONNECT FROM self.go TO s.initialization_event;\nEND_COMPOSITE;\n');
+  assert.deepStrictEqual(V.validateHolon(c, { resolve: (n) => (n === 'holon_service' ? svc : null) }), []);
 });
 
 test('duplicate names inside a block are errors', () => {
@@ -264,15 +264,15 @@ test('an item created by an edit falls back to a blank line when its kind change
   const ast = IL.parse(example('adapter-bundle.hd'));
   ast.items[0].body.push({ type: 'Connect', from: 'a.run', to: ['b.speed'] });
   const out = IL.print(ast);
-  assert.ok(out.endsWith('CONNECT FROM holon_block_basic_2.run TO holon_block_basic_1.speed;\n\tCONNECT FROM a.run TO b.speed;\nEND_COMPOSITE;\n'));
+  assert.ok(out.endsWith('CONNECT FROM holon_basic_2.run TO holon_basic_1.speed;\n\tCONNECT FROM a.run TO b.speed;\nEND_COMPOSITE;\n'));
 });
 
 test('adding a variable comment keeps the CONNECT groups apart', () => {
   const ast = IL.parse(example('adapter-bundle.hd'));
   ast.items[0].body[0].vars[0].trailing = 'Hi';
   const out = IL.print(ast);
-  assert.ok(out.includes('holon_block_basic_1 : holon_block_basic; // Hi'));
-  assert.ok(out.includes('initialization_event;\n\n\tCONNECT FROM holon_block_basic_1.run'));
+  assert.ok(out.includes('holon_basic_1 : holon_basic; // Hi'));
+  assert.ok(out.includes('initialization_event;\n\n\tCONNECT FROM holon_basic_1.run'));
 });
 
 test('the formatter groups the connections of each pair of instances: events, then data, pair by pair', () => {

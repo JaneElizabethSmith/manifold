@@ -48,6 +48,7 @@ function box() {
 }
 
 const boxes = [box(), box()];
+boxes.forEach((node) => node.classList.add('sfc-action-qualifier'));
 const view = {
   querySelector() { return null; },
   querySelectorAll(selector) {
@@ -115,6 +116,22 @@ assert(
   'selecting ACTION NOW must highlight both graphical SCOPE boxes owned by the ACTION',
 );
 
+// Clicking one qualifier box selects only that box; the other SCOPE box of the same ACTION
+// stays unselected.
+{
+  const clicked = boxes[0];
+  const clickTarget = {
+    classList: { contains() { return false; } },
+    closest(selector) {
+      if (selector === 'g[data-line]') return clicked;
+      return null;
+    },
+  };
+  viewHandlers.click({ target: clickTarget, preventDefault() {}, stopPropagation() {} });
+  assert(clicked.classList.contains('sel'), 'the clicked qualifier box is highlighted');
+  assert(!boxes[1].classList.contains('sel'), 'the sibling qualifier box is not highlighted');
+}
+
 // Escape clears a graphical selection on keydown. The matching keyup must not
 // restore it from the caret that was placed on the clicked source line.
 selection.mark(action.line, false);
@@ -140,6 +157,16 @@ assert.match(
   css,
   /svg g\[data-action-line\]\.sel > \.bx\s*\{[^}]*fill:\s*var\(--accent\)/s,
   'selected ACTION boxes must have a visible accent-coloured fill',
+);
+assert.match(
+  css,
+  /svg \.sfc-action-row\.sel > \.hit\s*\{[^}]*fill-opacity:\s*0\.12/s,
+  'a selected FOR row uses the same light fill as the other action boxes',
+);
+assert.doesNotMatch(
+  css,
+  /\.sfc-action-row\.sel > \.actvar|\.sfc-action-row\.sel > \.actval/,
+  'selected FOR rows must not fill the transparent variable/value edit areas solid',
 );
 console.log('Text selection correctly highlights every box of an SFC ACTION.');
 
@@ -211,7 +238,7 @@ console.log('Text selection correctly highlights every box of an SFC ACTION.');
     'source navigation is rendered by the same painted overlay',
   );
   assert.strictEqual(textarea.selectionStart, textarea.selectionEnd,
-    'programmatic line highlighting leaves only a caret in the textarea');
+    'programmatic line highlighting leaves the caret untouched');
 }
 console.log('Closing SFC block lines resolve to their owning graphical element.');
 
@@ -533,7 +560,8 @@ console.log('Text selection targets FBD blocks while direct output-stub clicks r
     clientHeight: 300,
     addEventListener(name, fn) { handlers[name] = fn; },
     setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
-    focus() {},
+    focusCalls: 0,
+    focus() { this.focusCalls++; },
   };
   const ed = {
     els: { src: textarea, view, del: { disabled: true }, gut: {} },
@@ -554,6 +582,7 @@ console.log('Text selection targets FBD blocks while direct output-stub clicks r
     closest(selector) { return selector === 'g[data-line]' ? ptValueGroup : null; },
   };
   viewHandlers.click({ target: ptTarget });
+  assert.strictEqual(textarea.focusCalls, 0, 'a diagram click does not place the text caret');
   assert(selected.has(ptValueGroup) && !selected.has(blockGroup),
     'clicking the PT literal in the diagram still selects that input');
   assert.deepStrictEqual(ed.sel.input, { pin: 'PT', value: 'T#3s' });
@@ -718,7 +747,7 @@ console.log('Declaration-file text selection is routed to its graphical element.
     ],
     'both request/lamp branches are highlighted while JOIN remains outside the text highlight',
   );
-  assert.strictEqual(textarea.selectionStart, textarea.selectionEnd, 'highlighting uses the overlay, not native text selection');
+  assert.strictEqual(textarea.selectionStart, textarea.selectionEnd, 'highlighting uses the overlay and leaves the caret untouched');
   assert.strictEqual(q.branchGroupForSelection(ast, { line: branchGroup.line }), branchGroup);
 
   // A later click back in the source removes the diagram-only group overlay again.

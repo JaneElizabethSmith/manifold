@@ -181,6 +181,7 @@
       'pnet',
       'pasg',
       'fbadd',
+      'fbdAddDiagram',
       'fbdJumps',
       'fbdLayoutMode',
       'fbdAutoArrange',
@@ -231,6 +232,8 @@
         showActions: true,
         sfcReturnStyle: 'loop',
         fbdWireJumps: true,
+        wireJumpOverrides: {}, // diagram or block name -> its own line-jump setting
+        crossDragEnabled: true, // allow FBD moves and Shift-drag swaps across rungs, charts and diagrams
         typingDelay: TYPING_DELAY_MS,
       };
 
@@ -249,6 +252,38 @@
       };
 
       // ---------- text <-> AST ----------
+
+      /** Shows the status line for a parsed program: the first error, or the counts of the mode. */
+      ed.statusFor = (ast) => {
+        const holonDiagnostics = ed.holonDiagnostics(ast);
+        const firstError = holonDiagnostics.find((d) => d.severity === 'error');
+        if (firstError) {
+          ed.note(ed.describeDiagnostic(firstError, holonDiagnostics.length));
+          return;
+        }
+        const statusText = modes.statusText(ed.mode.get(), {
+          rungs: q.rungsOf(ast).length,
+          diagrams: q.diagramsOf(ast).length,
+          charts: q.chartsOf(ast).length,
+          steps: q.stepsOf(ast).length,
+          loops: q.loopsOf(ast).length,
+          blocks: q.holonBlocksOf(ast).length,
+        });
+        if (holonDiagnostics.length) ed.note(statusText + '. ' + ed.describeDiagnostic(holonDiagnostics[0], holonDiagnostics.length));
+        else ed.info(statusText);
+      };
+
+      /** Puts the usual status text back, e.g. after a mode's hint (such as the Connect one) ends. */
+      ed.restoreStatus = () => {
+        const m = ed.mode.get();
+        if (m === 'text') return ed.info('Plain text file');
+        if (m === 'proj' && ed.proj) return ed.proj.update();
+        if (m === 'decl') return;
+        const ast = ed.tryParse();
+        if (ast) ed.statusFor(ast);
+        else ed.note(validation.MESSAGES.fixText);
+      };
+
 
       /** The AST of the text, or null when it does not parse. */
       ed.tryParse = () => {
@@ -338,10 +373,11 @@
         return owner && typeof owner.getLayoutHistorySnapshot === 'function' ? owner.getLayoutHistorySnapshot() : null;
       };
 
-      ed.update = () => {
+      ed.update = (options) => {
         source.syncGutter();
         if (ed.highlight) ed.highlight.refresh();
-        history.pushState(els.src.value, ed.layoutHistorySnapshot());
+        if (!options || options.recordHistory !== false)
+          history.pushState(els.src.value, ed.layoutHistorySnapshot());
         if (typeof ed.onSourceUpdate === 'function') ed.onSourceUpdate();
         els.undo.disabled = !history.canUndo();
         els.redo.disabled = !history.canRedo();
@@ -383,6 +419,7 @@
             actions: ed.showActions,
             returnTransitions: ed.sfcReturnStyle,
             wireJumps: ed.fbdWireJumps,
+            wireJumpOverrides: ed.wireJumpOverrides,
             nodes: true,
             varBars: true,
             layoutDocument: ed.fbd ? ed.fbd.getLayoutDocument() : null,
@@ -397,22 +434,7 @@
           if (ed.fbd && ed.fbd.updateLayoutButton) ed.fbd.updateLayoutButton(ast);
           if (typeof ed.onLayoutUpdate === 'function') ed.onLayoutUpdate();
           ed.selection.mark(sel.line, false);
-          const holonDiagnostics = ed.holonDiagnostics(ast);
-          const firstError = holonDiagnostics.find((d) => d.severity === 'error');
-          if (firstError) {
-            ed.note(ed.describeDiagnostic(firstError, holonDiagnostics.length));
-            return;
-          }
-          const statusText = modes.statusText(ed.mode.get(), {
-              rungs: q.rungsOf(ast).length,
-              diagrams: q.diagramsOf(ast).length,
-              charts: q.chartsOf(ast).length,
-              steps: q.stepsOf(ast).length,
-              loops: q.loopsOf(ast).length,
-              blocks: q.holonBlocksOf(ast).length,
-            });
-          if (holonDiagnostics.length) ed.note(statusText + '. ' + ed.describeDiagnostic(holonDiagnostics[0], holonDiagnostics.length));
-          else ed.info(statusText);
+          ed.statusFor(ast);
         } catch (e) {
           if (ed.vars) ed.vars.stale();
           if (ed.events) ed.events.stale();

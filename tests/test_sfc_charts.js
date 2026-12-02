@@ -685,4 +685,123 @@ test('renaming a selected chart changes its name; a taken name is refused', () =
   assert.equal(sel.line, q.chartsOf(IL.parse(state.source))[0].line, 'the renamed chart stays selected');
 });
 
+test('the SFC step delete menu offers local and global choices above the step', () => {
+  const toolbar = fs.readFileSync(path.join(ROOT, 'js/editor/floating-toolbar.js'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'styles/main.css'), 'utf8');
+  assert.match(toolbar, /function chooseStepDelete\(line, done\)/);
+  assert.match(
+    toolbar,
+    /if \(dismissStepHover\) dismissStepHover\(\);\s*showPop\('sfc-step-delete'\)/,
+    'the step hover menu is dismissed before the delete menu opens',
+  );
+  assert.match(toolbar, /if \(!pop\.hidden\) return hideHover\(\);/, 'hover chips stay hidden while a popover is open');
+  assert.match(toolbar, /placeAbove\(stepEl\)/);
+  assert.match(
+    toolbar,
+    /near\('\.sfc-action-qualifier'\)[\s\S]*?openChoice\('qualifier'/,
+    'double-clicking the qualifier box opens the action-qualifier menu',
+  );
+  assert.match(
+    toolbar,
+    /ed\.sfc\.setActionQualifier\(value, context\)/,
+    'the qualifier menu changes only the action type, not its FOR targets',
+  );
+  assert.match(toolbar, /ed\.sfc\.qualifierTimed\(value\)/, 'timed qualifiers ask for a duration');
+  assert.match(toolbar, /openPromptAt\(x, y, '', 'time, e\.g\. T#5s'/, 'the duration prompt opens by the letter');
+  assert.match(toolbar, /near\('\.sfc-qualifier-time'\)/, 'the duration itself is double-click editable');
+  assert(
+    toolbar.indexOf("near('.sfc-qualifier-time')") <
+      toolbar.indexOf("near('.sfc-action-qualifier')"),
+    'the duration handler runs before the enclosing qualifier menu',
+  );
+  assert.match(toolbar, /ed\.sfc\.setActionTime\(box, value\)/, 'editing the duration leaves the qualifier alone');
+  assert.match(css, /\.sfc-qualifier-time:hover > \.bx/, 'the duration box reacts on hover');
+  assert.match(css, /\.sfc-qualifier-time-text/);
+  assert.match(toolbar, /key === 'l' \|\| key === 'g'/);
+  assert.match(css, /\.ft-stepchoice\s*\{/);
+  assert.match(css, /\.ft-stepkey\s*\{/);
+});
+
+test('SFC connection nodes open a nearby step-and-transition form', () => {
+  const commands = fs.readFileSync(path.join(ROOT, 'js/editor/commands/sfc.js'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'styles/main.css'), 'utf8');
+  assert.match(commands, /closest\('\.sfc-node'\)/);
+  assert.match(commands, /dialogUi\s*\.open\(doc, \{[\s\S]*?anchor: nodeEl/);
+  assert.match(commands, /id: 'name',[\s\S]*?id: 'condition'/);
+  assert.match(commands, /edit\.insertSfcStepAtNode\(\s*next,/);
+  assert.match(css, /\.sfc-node-dot\s*\{/);
+});
+
+test('SFC step hover chips stay away while the pointer is pressed or dragging', () => {
+  const toolbar = fs.readFileSync(path.join(ROOT, 'js/editor/floating-toolbar.js'), 'utf8');
+  assert.match(
+    toolbar,
+    /els\.view\.addEventListener\('pointerdown', \(\) => dismissStepHover\(\), true\)/,
+    'a press cancels the pending chips',
+  );
+  assert.match(
+    toolbar,
+    /addEventListener\('mouseover', \(ev\) => \{\s*if \(mode\(\) !== 'sfc'\) return;\s*if \(ev\.buttons\) return hideHover\(\);/,
+    'hovering with a button held shows no chips',
+  );
+});
+
+test('SFC parallel branches can be dragged and swapped with a smooth shift', () => {
+  const commands = fs.readFileSync(path.join(ROOT, 'js/editor/commands/sfc.js'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'styles/main.css'), 'utf8');
+  assert.match(commands, /data-sfc-branch/);
+  assert.match(commands, /swapSfcBranches\(\s*ast,\s*drag\.sourceLine,\s*drag\.sourceKind/);
+  assert.match(commands, /sfc-branch-shifting/);
+  assert.match(commands, /ev\.preventDefault\(\);/, 'the branch drag stops native text selection');
+  assert.match(commands, /branchDrag\.minDx/, 'the branch travel is clamped to the graph');
+  assert.match(commands, /branchDrag\.maxDx/);
+  assert.match(commands, /els\.view\.getBoundingClientRect/, 'the visible canvas edge is respected');
+  assert.match(
+    commands,
+    /entry\.sourceKind !== branchDrag\.sourceKind[\s\S]*?entry\.sourceLine !== branchDrag\.sourceLine/,
+    'only siblings from the same fork/join can be swap targets',
+  );
+  assert.match(css, /\.sfc-branch-shifting\s*\{[^}]*transition:\s*transform/s);
+  assert.match(css, /\.sfc-branch-settling\s*\{[^}]*transition:\s*transform\s+90ms/s);
+  assert.match(css, /#view \[data-sfc-branch\]\s*\{[^}]*user-select:\s*none/s);
+});
+
+test('SFC steps can be Shift-dragged in any direction to exchange contents', () => {
+  const commands = fs.readFileSync(path.join(ROOT, 'js/editor/commands/sfc.js'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'styles/main.css'), 'utf8');
+  assert.match(
+    commands,
+    /swapSfcStepContents\(\s*ast,\s*drag\.line,\s*drag\.targetLine,\s*!!ed\.crossDragEnabled,?\s*\)/,
+  );
+  assert.match(commands, /!ev\.shiftKey/);
+  assert.match(commands, /Math\.hypot\(dx, dy\)/, 'step drags work diagonally, not only vertically');
+  assert.match(commands, /translate\(\$\{dx\}px, \$\{dy\}px\)/);
+  assert.match(css, /\.sfc-step-settling\s*\{[^}]*transition:\s*transform\s+90ms/s);
+});
+
+test('SFC transition conditions can be Shift-dragged to exchange WHEN expressions', () => {
+  const commands = fs.readFileSync(path.join(ROOT, 'js/editor/commands/sfc.js'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'styles/main.css'), 'utf8');
+  assert.match(commands, /data-sfc-condition-line/);
+  assert.match(
+    commands,
+    /swapSfcConditions\(\s*ast,\s*drag\.line,\s*drag\.targetLine,\s*!!ed\.crossDragEnabled,?\s*\)/,
+  );
+  assert.match(css, /\.sfc-condition-settling\s*\{[^}]*transition:\s*transform\s+90ms/s);
+});
+
+test('SFC action boxes can be Shift-dragged onto another step', () => {
+  const commands = fs.readFileSync(path.join(ROOT, 'js/editor/commands/sfc.js'), 'utf8');
+  const css = fs.readFileSync(path.join(ROOT, 'styles/main.css'), 'utf8');
+  assert.match(commands, /data-sfc-action-box/);
+  assert.match(commands, /!el\.classList\.contains\('sfc-step'\)/, 'only the actual step group can start a step swap');
+  assert.match(
+    commands,
+    /moveSfcActionBoxToStep\(\s*ast,\s*drag\.actionLine,\s*drag\.scopeLine,\s*drag\.targetLine,\s*!!ed\.crossDragEnabled,?\s*\)/,
+    'the dragged action box moves individually',
+  );
+  assert.match(css, /\.sfc-action-settling\s*\{[^}]*transition:\s*transform\s+90ms/s);
+  assert.match(css, /\.sfc-action-drop-target/);
+});
+
 console.log(`\n${passed} SFC chart tests passed`);

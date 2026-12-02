@@ -13,10 +13,10 @@ const body = (name) => programFile.unwrap(read(name)).body;
 // count as a one-element path of its own, or clicking `OTE motor_ok` would select the whole path.
 {
   const svg = program.renderProgram(IL.parse(body('branches-splits.ld')), {});
-  const tail = svg.match(/<g class="fm" data-from="42" data-to="42"[^>]*>/);
+  const tail = svg.match(/<g class="fm"[^>]*data-from="42"[^>]*>/);
   assert(tail, 'the main path of the fan is drawn as a path');
   assert(/data-multi="1"/.test(tail[0]), 'the main path is not selected by its first element line');
-  const split = svg.match(/<g class="fm" data-from="35" data-to="37"[^>]*>/);
+  const split = svg.match(/<g class="fm"[^>]*data-from="35"[^>]*data-to="37"[^>]*>/);
   assert(split && !/data-multi/.test(split[0]), 'a SPLIT path is still selected by its SPLIT line');
 }
 

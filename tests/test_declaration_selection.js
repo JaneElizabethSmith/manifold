@@ -148,9 +148,8 @@ console.log('Declaration graphical fields resolve to the corresponding source ra
   assert.deepStrictEqual(range, { start: 3, end: 3 });
   assert.strictEqual(declaration.navigateFromPointer(ed, null, event, target), true);
   assert.deepStrictEqual(selectedLines, [3], 'the exact source line is highlighted with the overlay');
-  const sourceOffset = declaration.sourceOffsetsForRange(text, { start: 3, end: 3 }).start;
-  assert.strictEqual(textarea.selectionStart, sourceOffset);
-  assert.strictEqual(textarea.selectionEnd, sourceOffset, 'the native range is collapsed to a caret');
+  assert.strictEqual(textarea.selectionStart, 0, 'the caret does not move to the highlighted line');
+  assert.strictEqual(textarea.selectionEnd, 0, 'the native selection is left alone');
   assert.strictEqual(document.activeElement, null, 'focus remains available to the graphical field');
   assert.strictEqual(prevented, 0, 'the first click is not cancelled');
   assert.strictEqual(cleared, 1);
@@ -255,13 +254,13 @@ END_TYPE;
   const rows = vars.tableOf(IL.parse(source), { hd: true }).flatMap((scope) => scope.rows);
   assert.deepStrictEqual(
     rows.map((row) => [row.name, row.line]),
-    [['holon_block_basic_1', 3], ['holon_block_basic_2', 4]],
+    [['holon_basic_1', 3], ['holon_basic_2', 4]],
   );
-  const row = rows.find((item) => item.name === 'holon_block_basic_1');
+  const row = rows.find((item) => item.name === 'holon_basic_1');
   assert.ok(row, 'the requested variable is present in adapter-bundle.hd');
   const offsets = declaration.sourceOffsetsForRange(source, { start: row.line, end: row.line });
   assert.strictEqual(source.slice(offsets.start, offsets.end),
-    '\t\tholon_block_basic_1 : holon_block_basic;',
+    '\t\tholon_basic_1 : holon_basic;',
     'the row points to the exact declaration line, not its neighboring line');
   rows.forEach((row) => {
     const range = declaration.sourceRangeForTarget(

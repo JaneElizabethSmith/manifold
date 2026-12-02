@@ -42,14 +42,19 @@
     F_TRIG: 'Trigger',
     SR: 'Bistable',
     RS: 'Bistable',
+    SEL: 'Select',
   };
 
-  /** How the "Add block" list is grouped. */
+  /** Function-block gates that can also be inserted as calls in a ladder rung. */
+  const GATE_BLOCKS = ['AND', 'OR', 'NOT', 'NAND', 'NOR', 'XOR', 'XNOR', 'IMPLY', 'NIMPLY'];
+
+  /** How the "Add block" list is grouped. Gates are not offered in ladder; SEL is a keyword call. */
   const BLOCK_GROUPS = [
     ['Counters', ['CTD', 'CTU', 'CTUD']],
     ['Timers', ['TOF', 'TOFR', 'TON', 'TONR', 'TP', 'RTO', 'RTOR']],
     ['Triggers', ['F_TRIG', 'R_TRIG']],
     ['Bistables', ['SR', 'RS']],
+    ['Select', ['SEL']],
   ];
 
   const JOIN_OPERATORS = ['OR', 'ADD', 'SUB', 'MUL', 'DIV'];
@@ -121,6 +126,7 @@
     if (kind === 'RES') return { type: 'Reset', op: kind, operand: name };
     if (kind === 'MOV') return { type: 'Move', op: kind, operand: name };
     if (IL.COILS.indexOf(kind) >= 0) return { type: 'Coil', op: kind, operand: name };
+    if (blockOp && GATE_BLOCKS.includes(blockOp)) return { type: 'FbCall', name, args: [] };
     if (blockOp) return { type: BLOCK_TYPES[blockOp], op: blockOp, instance: name, args: [] };
     return { type: 'Contact', op: IL.CONTACTS.indexOf(kind) >= 0 ? kind : 'XIC', operand: name };
   }
@@ -388,6 +394,11 @@
     const hit = locateSelection(ast, selection);
     if (hit && hit.kind === 'branch') {
       hit.branch.body.push(node);
+    } else if (hit && hit.node && hit.node.type === 'Scope') {
+      // A node on an empty pin row is anchored to the SCOPE line: its first/last element
+      // belongs inside that SCOPE body, not beside the SCOPE in the rung.
+      if (!hit.node.body) hit.node.body = [];
+      hit.node.body.splice(selection.insertBefore ? 0 : hit.node.body.length, 0, node);
     } else if (hit && hit.node) {
       hit.list.splice(hit.index + (selection.insertBefore ? 0 : 1), 0, node);
     } else {
@@ -449,11 +460,6 @@
       });
     }
 
-    /** Finds the element selected in the current ladder rung. */
-    function locateSelectionInRungs(ast) {
-      return locateSelection(ast, sel);
-    }
-
     /**
      * Adds the node for button `kind`. Returns { node } on success or { error } with a
      * message when the current selection does not allow it.
@@ -510,6 +516,12 @@
     function useNode() {
       const node = ed.nodes && ed.nodes.take();
       if (!node) return;
+      if (node.rung) {
+        // A rung without elements: the new element goes into that rung.
+        sel.line = sel.from = sel.to = 0;
+        sel.rung = node.rung;
+        return;
+      }
       sel.line = node.after || node.before;
       sel.insertBefore = !node.after;
       Promise.resolve().then(() => {
@@ -642,6 +654,8 @@
   return {
     install,
     buildNode,
+    GATE_BLOCKS,
+    BLOCK_GROUPS,
     attachToPin,
     locateSelection,
     addParallelBranch,

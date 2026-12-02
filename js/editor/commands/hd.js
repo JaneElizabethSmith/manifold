@@ -202,6 +202,10 @@
           origin: toSvg(ev, svgEl),
           area: areaOf(composite),
           el: handle ? composite : inst,
+          outlineBefore:
+            handle && layoutDocument.outline
+              ? { w: layoutDocument.outline.w, h: layoutDocument.outline.h }
+              : null,
           name: inst ? inst.getAttribute('data-instance') : null,
           x: inst ? num(inst, 'data-x') : 0,
           y: inst ? num(inst, 'data-y') : 0,
@@ -273,13 +277,14 @@
           { w: snap(drag.area.w + dx), h: snap(drag.area.h + dy) },
           { w: drag.area.minW, h: drag.area.minH },
         );
+        if (drag.result && drag.result.w === size.w && drag.result.h === size.h) return;
         drag.result = size;
-        const handle = drag.el.querySelector('.hd-resize');
-        if (handle) {
-          handle.setAttribute('x', num(handle, 'x') + (size.w - (drag.last ? drag.last.w : drag.area.w)));
-          handle.setAttribute('y', num(handle, 'y') + (size.h - (drag.last ? drag.last.h : drag.area.h)));
-        }
-        drag.last = size;
+        // Resize the drawn outline live; only the drop records one Undo step.
+        const next = hdLayout.normalize(layoutDocument).document;
+        next.outline = size;
+        layoutDocument = next;
+        ed.update({ recordHistory: false });
+        drag.svgEl = view.querySelector('svg') || drag.svgEl;
       }
     }
 
@@ -312,8 +317,15 @@
     }
 
     function cancel() {
+      const d = drag;
       drag = null;
       finish();
+      if (d && d.kind === 'resize') {
+        const next = hdLayout.normalize(layoutDocument).document;
+        if (d.outlineBefore) next.outline = { w: d.outlineBefore.w, h: d.outlineBefore.h };
+        else delete next.outline;
+        layoutDocument = next;
+      }
       ed.update();
     }
 
@@ -325,9 +337,9 @@
       'real', 'lreal', 'time', 'byte', 'word', 'dword', 'lword', 'string',
     ];
     const KIND_LABELS = {
-      eventIn: 'Event input', eventOut: 'Event output', varIn: 'Variable input', varOut: 'Variable output', varInOut: 'Variable in/out',
+      eventIn: 'Event input', eventOut: 'Event output', varIn: 'Variable input', varOut: 'Variable output',
     };
-    const DEFAULT_TYPE = { eventIn: 'manage', eventOut: 'manage', varIn: 'bool', varOut: 'bool', varInOut: 'bool', local: '' };
+    const DEFAULT_TYPE = { eventIn: 'manage', eventOut: 'manage', varIn: 'bool', varOut: 'bool', local: '' };
     const isHd = () => ed.mode.get() === 'hd';
     let kindsFor = null; // the block type the kind list was built for
     let connectOn = false;
@@ -659,13 +671,14 @@
       return c ? { w: num(c, 'data-outline-w'), h: num(c, 'data-outline-h'), minW: num(c, 'data-min-w'), minH: num(c, 'data-min-h') } : null;
     }
     /** Sets the outline to a size (never smaller than its content needs). */
-    function setOutline(w, h) {
+    function setOutline(w, h, preview) {
       const info = outlineInfo();
       if (!info || !isHd()) return;
       const next = hdLayout.normalize(layoutDocument).document;
       next.outline = clampOutline({ w: snap(w), h: snap(h) }, { w: info.minW, h: info.minH });
       layoutDocument = next;
-      ed.update();
+      // Dragging the size slider redraws live, but only the final size becomes an Undo step.
+      ed.update(preview ? { recordHistory: false } : undefined);
     }
 
     function addFromToolbar() {
@@ -748,6 +761,7 @@
     // ------------------------------------------------------------ connect mode
 
     function setConnect(on, mode) {
+      const wasOn = connectOn;
       connectOn = on;
       connectMode = on ? (mode || 'any') : 'any';
       pending = null;
@@ -784,7 +798,12 @@
             'Connect PORTS → VAR: click a BASIC input port and a VAR value or STRUCT member (either order; Esc cancels)',
         };
         ed.info(messages[connectMode]);
+      } else if (wasOn && ed.restoreStatus) {
+        ed.restoreStatus();
       }
+      // Mirror the mode on the floating toolbar at once, so the button lights up as soon as it
+      // is pressed (rather than on the next click in the diagram).
+      if (ed.floating && ed.floating.refresh) ed.floating.refresh();
     }
 
     const diagnostics = (block) =>
@@ -801,15 +820,15 @@
       if (r.error) return { error: r.error, code: 'DUPLICATE' };
       const added = diagnostics(block).filter((d) => d.severity === 'error' && !known.has(errorKey(d)));
       if (added.length) return { error: added[0].message, code: added[0].code };
-      return { ok: true, ast };
+      return { ok: true, ast, from, to };
     }
 
     function finishConnection(r) {
       if (!r.ok) return ed.note(r.error);
-      const c = hdEdit.blockOf(r.ast).body.filter((i) => i.type === 'Connect').pop();
       ed.commit(r.ast);
       const suffix = connectMode === 'any' ? ' (click two more pins, or Esc to stop)' : ' (click another pair, or Esc to stop)';
-      ed.info('Connected ' + (c ? c.from + ' to ' + c.to[c.to.length - 1] : 'the pins') + suffix);
+      // The new line is placed with the other wires of its two blocks, not necessarily last.
+      ed.info('Connected ' + (r.from && r.to ? r.from + ' to ' + r.to : 'the pins') + suffix);
     }
 
     function connect(a, b) {

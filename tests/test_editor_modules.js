@@ -49,6 +49,39 @@ const SFC = `CHART demo_chart
 END_CHART;
 `;
 
+const PARALLEL_SFC = `CHART c
+INITIAL STEP idle
+	TRANSITION TO ramp WHEN start;
+END_STEP;
+STEP ramp
+	ACTION NOW
+		FOR speed_target := 1.0;
+		FOR feed_forward_value := 5.0;
+	END_ACTION;
+	TRANSITION TO (motor, pressure) WHEN ramp_done;
+END_STEP;
+STEP motor
+	TRANSITION TO ready WHEN motor_ok;
+END_STEP;
+STEP pressure
+	TRANSITION TO pressure_ready WHEN pressure_ok;
+END_STEP;
+STEP ready
+END_STEP;
+STEP pressure_ready
+END_STEP;
+TRANSITION FROM (ready, pressure_ready) TO (production, monitor) WHEN both_ready;
+STEP production
+	ACTION NOW
+		FOR production_enable := TRUE;
+		FOR active_speed := speed_target;
+	END_ACTION;
+END_STEP;
+STEP monitor
+END_STEP;
+END_CHART;
+`;
+
 const FBD = `VAR
 \tsum1 : add_real;
 \tlim1 : limit_real;
@@ -164,7 +197,7 @@ END_CHART;
       return true;
     },
   };
-  sfcCommands.install(ed);
+  const sfcApi = sfcCommands.install(ed);
 
   els.sq.value = 'NOW';
   els.nm.value = 'speed_target';
@@ -225,6 +258,30 @@ END_CHART;`;
     '300.0',
     'Update action should set the value inside a selected SCOPE action',
   );
+
+  els.sq.value = 'SET';
+  assert(sfcApi.setActionQualifier('SET'));
+  const qualifierAst = nodesOf(IL.parse(source))[0].body[0];
+  assert.strictEqual(qualifierAst.qual, 'SET', 'the qualifier changes without touching targets');
+  assert.strictEqual(qualifierAst.targets.length, 0, 'no plain FOR target is invented');
+  assert.strictEqual(qualifierAst.scopes[0].targets[0].target, 'speed_target');
+  assert.strictEqual(qualifierAst.scopes[0].targets[0].value, '300.0');
+
+  const timeBox = {
+    actionLine: qualifierAst.line,
+    scopeLine: qualifierAst.scopes[0].line,
+  };
+  assert(sfcApi.setActionQualifier('LIM', timeBox, 'T#5s'));
+  const timedAction = nodesOf(IL.parse(source))[0].body[0];
+  assert.strictEqual(timedAction.qual, 'LIM');
+  assert.strictEqual(timedAction.time, 'T#5s');
+  assert(sfcApi.setActionTime(timeBox, 'T#9s'));
+  const retimed = nodesOf(IL.parse(source))[0].body[0];
+  assert.strictEqual(retimed.qual, 'LIM', 'changing the duration keeps the qualifier');
+  assert.strictEqual(retimed.time, 'T#9s', 'only the duration changes');
+  assert.strictEqual(retimed.scopes[0].targets[0].target, 'speed_target');
+  assert.strictEqual(retimed.scopes[0].targets[0].value, '300.0');
+  assert.strictEqual(sfcApi.setActionTime(timeBox, 'soon'), false, 'invalid durations are rejected');
 
   els.nm.value = 'speed_target';
   els.sfcActionValue.value = '300 + 2';
@@ -304,6 +361,25 @@ END_CHART;`;
   assert.strictEqual(els.nm.value, 'speed');
   assert.strictEqual(els.sfcActionValue.value, '300.0');
   assert.strictEqual(els.sfcActionTargets.value, 'motor := measured_speed\nflags[slot, channel]');
+
+  els.src.value = `CHART c
+INITIAL STEP ramp_up
+ACTION NOW
+	SCOPE pid1 setpoint
+		FOR speed_target := 300.0;
+	END_SCOPE;
+END_ACTION;
+END_STEP;
+END_CHART;`;
+  const scopeAst = IL.parse(els.src.value);
+  const scope = nodesOf(scopeAst)[0].body[0].scopes[0];
+  sel.line = scope.line;
+  toolbarState.sync({ els, sel });
+  assert.strictEqual(els.uact.disabled, false, 'a SCOPE can change its owning action qualifier');
+  assert.strictEqual(els.sq.value, 'NOW');
+  assert.strictEqual(els.nm.value, 'speed_target', 'the scope target is loaded, not a stale action target');
+  assert.strictEqual(els.sfcActionValue.value, '300.0');
+  assert.strictEqual(els.sfcActionTargets.value, '');
 });
 
 test('SFC graphical controls add and update fork transitions and synchronising joins', () => {
@@ -549,12 +625,691 @@ test('edits: removeFbdInput removes one pin := value from its call, not the bloc
   assert(/lim1\(out => out\);/.test(text), text);
 });
 
+test('edits: an FBD block moves to another diagram', () => {
+  const ast = parse(`DIAGRAM bay_counter
+	bay(CU := part_in, QU => bay_full);
+END_DIAGRAM;
+DIAGRAM load_latch
+	unload_or(in1 := reset_pb);
+	latch1(S1 := part_in);
+END_DIAGRAM;
+`);
+  const [counter, latch] = q.diagramsOf(ast);
+  const bay = counter.body[0];
+  assert(edit.moveFbdBlockToDiagram(ast, bay.line, 'load_latch'));
+  assert.strictEqual(counter.body.length, 0, 'the source diagram becomes empty');
+  assert.strictEqual(latch.body.length, 3);
+  assert.strictEqual(latch.body[2].name, 'bay');
+  assert.match(roundTrip(ast), /latch1\(S1 := part_in\);\n\tbay\(CU := part_in, QU => bay_full\);/);
+  assert(!edit.moveFbdBlockToDiagram(ast, bay.line, 'load_latch'));
+});
+
 test('edits: removeSfcNode on a step removes the transitions that lead to it', () => {
   const ast = parse(SFC);
   const b = q.stepsOf(ast)[1];
   assert(edit.removeSfcNode(ast, b.line));
   const text = roundTrip(ast);
   assert(!/STEP b/.test(text) && !/TO b/.test(text), text);
+});
+
+test('edits: a local step delete bypasses the step and keeps the surrounding SFC', () => {
+  const parallel = PARALLEL_SFC;
+  const ast = parse(parallel);
+  const pressureReady = q.stepsOf(ast).find((step) => step.name === 'pressure_ready');
+  assert(edit.removeSfcStepLocally(ast, pressureReady.line));
+  const steps = q.stepsOf(ast);
+  assert(!steps.some((step) => step.name === 'pressure_ready'));
+  assert(steps.some((step) => step.name === 'pressure'), 'the branch end step remains');
+  const pressure = steps.find((step) => step.name === 'pressure');
+  assert(!pressure.body.some((item) => item.type === 'Transition'), 'its dangling transition is gone');
+  assert(!nodesOf(ast).some((node) => node.type === 'JoinTransition'), 'the one-source join becomes an ordinary transition');
+  const ready = steps.find((step) => step.name === 'ready');
+  const readyTransition = ready.body.find((item) => item.type === 'Transition');
+  assert.deepStrictEqual(readyTransition.to, ['production', 'monitor']);
+  assert.strictEqual(readyTransition.cond, 'both_ready');
+
+  const bypassed = parse(parallel);
+  const ramp = q.stepsOf(bypassed).find((step) => step.name === 'ramp');
+  assert(edit.removeSfcStepLocally(bypassed, ramp.line));
+  const idle = q.stepsOf(bypassed).find((step) => step.name === 'idle');
+  assert.deepStrictEqual(idle.body.filter((i) => i.type === 'Transition')[0].to, ['motor', 'pressure']);
+  assert(!q.stepsOf(bypassed).some((step) => step.name === 'ramp'));
+});
+
+test('edits: deleting the initial step locally promotes the next step', () => {
+  const ast = parse(SFC);
+  assert(edit.removeSfcStepLocally(ast, q.stepsOf(ast)[0].line));
+  assert(q.stepsOf(ast)[0].initial);
+});
+
+test('graphical Delete on an SFC step asks local/global and applies the chosen action', () => {
+  let source = PARALLEL_SFC;
+  const before = parse(source);
+  const step = q.stepsOf(before).find((item) => item.name === 'pressure_ready');
+  const handlers = {};
+  const sel = { line: step.line, from: 0, to: 0, rung: 0 };
+  const els = {
+    src: { value: source },
+    del: { addEventListener: (event, handler) => (handlers[event] = handler) },
+  };
+  let askedLine = 0;
+  let choose = null;
+  const ed = {
+    els,
+    sel,
+    tryParse: () => parse(source),
+    write(next) { source = IL.print(next); els.src.value = source; },
+    update() {},
+    floating: {
+      chooseStepDelete(line, done) {
+        askedLine = line;
+        choose = done;
+        return true;
+      },
+    },
+  };
+  require(path.join(ROOT, 'js/editor/commands/delete.js')).install(ed);
+  handlers.click();
+  assert.strictEqual(askedLine, step.line, 'the SFC step deletion opens the local/global menu');
+  assert.strictEqual(typeof choose, 'function');
+  choose('local');
+  const after = parse(source);
+  assert(!q.stepsOf(after).some((item) => item.name === 'pressure_ready'));
+  assert(q.stepsOf(after).some((item) => item.name === 'pressure'), 'the predecessor branch remains');
+  assert(!nodesOf(after).some((node) => node.type === 'JoinTransition'));
+  const ready = q.stepsOf(after).find((item) => item.name === 'ready');
+  assert.deepStrictEqual(
+    ready.body.find((item) => item.type === 'Transition').to,
+    ['production', 'monitor'],
+  );
+});
+
+test('edits: a connection node squeezes a new SFC step into a transition edge', () => {
+  const ast = parse(PARALLEL_SFC);
+  const idle = q.stepsOf(ast).find((step) => step.name === 'idle');
+  const original = idle.body.find((item) => item.type === 'Transition');
+  const placed = edit.insertSfcStepAtNode(
+    ast,
+    { kind: 'transition-source', line: original.line },
+    'inserted',
+  );
+  assert(placed);
+  const after = parse(roundTrip(ast));
+  const inserted = q.stepsOf(after).find((step) => step.name === 'inserted');
+  const idleAfter = q.stepsOf(after).find((step) => step.name === 'idle');
+  assert.deepStrictEqual(
+    idleAfter.body.find((item) => item.type === 'Transition').to,
+    ['inserted'],
+  );
+  assert.deepStrictEqual(
+    inserted.body.find((item) => item.type === 'Transition').to,
+    ['ramp'],
+  );
+  assert.strictEqual(
+    inserted.body.find((item) => item.type === 'Transition').cond,
+    'start',
+    'the original condition stays with the transition that moved',
+  );
+});
+
+test('edits: a target-side SFC node keeps the original transition and adds a new one', () => {
+  const ast = parse(PARALLEL_SFC);
+  const idle = q.stepsOf(ast).find((step) => step.name === 'idle');
+  const original = idle.body.find((item) => item.type === 'Transition');
+  assert(
+    edit.insertSfcStepAtNode(
+      ast,
+      { kind: 'transition-target', line: original.line, target: 'ramp' },
+      'inserted',
+      'go_again',
+    ),
+  );
+  const after = parse(roundTrip(ast));
+  const inserted = q.stepsOf(after).find((step) => step.name === 'inserted');
+  const idleAfter = q.stepsOf(after).find((step) => step.name === 'idle');
+  assert.deepStrictEqual(
+    idleAfter.body.find((item) => item.type === 'Transition').to,
+    ['inserted'],
+  );
+  assert.strictEqual(
+    idleAfter.body.find((item) => item.type === 'Transition').cond,
+    'start',
+  );
+  assert.deepStrictEqual(
+    inserted.body.find((item) => item.type === 'Transition').to,
+    ['ramp'],
+  );
+  assert.strictEqual(
+    inserted.body.find((item) => item.type === 'Transition').cond,
+    'go_again',
+    'the form condition belongs to the new transition',
+  );
+});
+
+test('edits: joining SFC nodes split a join source or target around the new step', () => {
+  const joinAst = parse(PARALLEL_SFC);
+  const join = nodesOf(joinAst).find((item) => item.type === 'JoinTransition');
+  assert(edit.insertSfcStepAtNode(joinAst, { kind: 'join-target', line: join.line, target: 'production' }, 'after_join'));
+  const afterJoin = parse(roundTrip(joinAst));
+  const joinAfter = nodesOf(afterJoin).find((item) => item.type === 'JoinTransition');
+  assert(joinAfter.to.includes('after_join'));
+  const inserted = q.stepsOf(afterJoin).find((step) => step.name === 'after_join');
+  assert.deepStrictEqual(
+    inserted.body.find((item) => item.type === 'Transition').to,
+    ['production'],
+  );
+
+  const sourceAst = parse(PARALLEL_SFC);
+  const sourceJoin = nodesOf(sourceAst).find((item) => item.type === 'JoinTransition');
+  assert(
+    edit.insertSfcStepAtNode(
+      sourceAst,
+      { kind: 'join-source', line: sourceJoin.line, source: 'ready' },
+      'before_join',
+    ),
+  );
+  const afterSource = parse(roundTrip(sourceAst));
+  const sourceJoinAfter = nodesOf(afterSource).find((item) => item.type === 'JoinTransition');
+  assert(sourceJoinAfter.from.includes('before_join'));
+  const ready = q.stepsOf(afterSource).find((step) => step.name === 'ready');
+  assert.deepStrictEqual(
+    ready.body.find((item) => item.type === 'Transition').to,
+    ['before_join'],
+  );
+});
+
+test('edits: swapping parallel branches reorders the source and both transition lists', () => {
+  const ast = parse(PARALLEL_SFC);
+  const ramp = q.stepsOf(ast).find((step) => step.name === 'ramp');
+  const fork = ramp.body.find((item) => item.type === 'Transition');
+  const join = nodesOf(ast).find((item) => item.type === 'JoinTransition');
+  assert(edit.swapSfcBranches(ast, fork.line, 'transition', join.line, 0, 1));
+  const after = parse(roundTrip(ast));
+  const rampAfter = q.stepsOf(after).find((step) => step.name === 'ramp');
+  const forkAfter = rampAfter.body.find((item) => item.type === 'Transition');
+  const joinAfter = nodesOf(after).find((item) => item.type === 'JoinTransition');
+  assert.deepStrictEqual(forkAfter.to, ['pressure', 'motor']);
+  assert.deepStrictEqual(joinAfter.from, ['pressure_ready', 'ready']);
+  const stepOrder = nodesOf(after)
+    .filter((node) => node.type === 'Step')
+    .map((node) => node.name);
+  assert.deepStrictEqual(stepOrder, [
+    'idle',
+    'ramp',
+    'pressure',
+    'motor',
+    'pressure_ready',
+    'ready',
+    'production',
+    'monitor',
+  ]);
+});
+
+test('edits: changing one scope qualifier splits the action box', () => {
+  const source = `CHART c
+INITIAL STEP ramp_up
+ACTION NOW
+	SCOPE pid1 setpoint
+		FOR speed_target := 300.0;
+	END_SCOPE;
+	SCOPE pid1 feed_forward
+		FOR feed_forward_value := 5.0;
+	END_SCOPE;
+END_ACTION;
+END_STEP;
+END_CHART;`;
+  const ast = parse(source);
+  const step = q.stepsOf(ast).find((item) => item.name === 'ramp_up');
+  const action = step.body.find((item) => item.type === 'Action');
+  const scope = action.scopes[0];
+  assert(edit.setSfcActionBoxQualifier(ast, action.line, scope.line, 'SET', null));
+  const after = parse(roundTrip(ast));
+  const actions = q.stepsOf(after)
+    .find((item) => item.name === 'ramp_up')
+    .body.filter((item) => item.type === 'Action');
+  assert.strictEqual(actions.length, 2);
+  assert.strictEqual(actions[0].qual, 'SET');
+  assert.strictEqual(actions[0].scopes.length, 1);
+  assert.strictEqual(actions[0].scopes[0].pin, 'setpoint');
+  assert.strictEqual(actions[1].qual, 'NOW');
+  assert.strictEqual(actions[1].scopes.length, 1);
+  assert.strictEqual(actions[1].scopes[0].pin, 'feed_forward');
+
+  const timedAst = parse(source);
+  const timedStep = q.stepsOf(timedAst).find((item) => item.name === 'ramp_up');
+  const timedAction = timedStep.body.find((item) => item.type === 'Action');
+  assert(
+    edit.setSfcActionBoxQualifier(
+      timedAst,
+      timedAction.line,
+      timedAction.scopes[0].line,
+      'LIM',
+      'T#5s',
+    ),
+  );
+  const timedActions = q.stepsOf(parse(roundTrip(timedAst)))
+    .find((item) => item.name === 'ramp_up')
+    .body.filter((item) => item.type === 'Action');
+  assert.strictEqual(timedActions[0].qual, 'LIM');
+  assert.strictEqual(timedActions[0].time, 'T#5s');
+  assert.strictEqual(timedActions[0].scopes[0].pin, 'setpoint');
+});
+
+test('edits: individual SFC scope boxes can move as separate actions', () => {
+  const source = `CHART c
+INITIAL STEP ramp_up
+	ACTION NOW
+		SCOPE pid1 setpoint
+			FOR speed_target := 300.0;
+		END_SCOPE;
+		SCOPE pid1 feed_forward
+			FOR feed_forward_value := 5.0;
+		END_SCOPE;
+	END_ACTION;
+END_STEP;
+STEP motor_ready
+END_STEP;
+END_CHART;`;
+  const ast = parse(source);
+  const sourceStep = q.stepsOf(ast).find((step) => step.name === 'ramp_up');
+  const targetStep = q.stepsOf(ast).find((step) => step.name === 'motor_ready');
+  const action = sourceStep.body.find((item) => item.type === 'Action');
+  const scope = action.scopes[0];
+  assert(edit.moveSfcActionBoxToStep(ast, action.line, scope.line, targetStep.line));
+  const after = parse(roundTrip(ast));
+  const from = q.stepsOf(after).find((step) => step.name === 'ramp_up');
+  const to = q.stepsOf(after).find((step) => step.name === 'motor_ready');
+  const remaining = from.body.find((item) => item.type === 'Action');
+  assert.strictEqual(remaining.scopes.length, 1);
+  assert.strictEqual(remaining.scopes[0].instance, 'pid1');
+  assert.strictEqual(remaining.scopes[0].pin, 'feed_forward');
+  const moved = to.body.find((item) => item.type === 'Action');
+  assert(moved);
+  assert.strictEqual(moved.scopes.length, 1);
+  assert.strictEqual(moved.scopes[0].pin, 'setpoint');
+});
+
+test('edits: an action can move from one SFC step to another', () => {
+  const source = `CHART c
+INITIAL STEP motor_start
+	ACTION NOW
+		FOR motor_enable := TRUE;
+	END_ACTION;
+	TRANSITION TO motor_ready WHEN done;
+END_STEP;
+STEP motor_ready
+END_STEP;
+END_CHART;`;
+  const ast = parse(source);
+  const sourceStep = q.stepsOf(ast).find((step) => step.name === 'motor_start');
+  const targetStep = q.stepsOf(ast).find((step) => step.name === 'motor_ready');
+  const action = sourceStep.body.find((item) => item.type === 'Action');
+  assert(edit.moveSfcActionToStep(ast, action.line, targetStep.line));
+  const after = parse(roundTrip(ast));
+  const from = q.stepsOf(after).find((step) => step.name === 'motor_start');
+  const to = q.stepsOf(after).find((step) => step.name === 'motor_ready');
+  assert(!from.body.some((item) => item.type === 'Action'));
+  const moved = to.body.find((item) => item.type === 'Action');
+  assert(moved);
+  assert.strictEqual(moved.targets[0].target, 'motor_enable');
+});
+
+test('edits: SFC cross-drag swaps steps, conditions and actions across charts', () => {
+  const source = `CHART one
+INITIAL STEP a
+	ACTION NOW
+		FOR x;
+	END_ACTION;
+	TRANSITION TO b WHEN ready;
+END_STEP;
+STEP b
+END_STEP;
+END_CHART;
+CHART two
+INITIAL STEP c
+	ACTION NOW
+		FOR y;
+	END_ACTION;
+	TRANSITION TO d WHEN done;
+END_STEP;
+STEP d
+END_STEP;
+END_CHART;`;
+
+  const stepsAst = parse(source);
+  const a = q.stepsOf(stepsAst).find((step) => step.name === 'a');
+  const c = q.stepsOf(stepsAst).find((step) => step.name === 'c');
+  assert.strictEqual(edit.swapSfcStepContents(stepsAst, a.line, c.line), false, 'charts stay separate by default');
+  assert(edit.swapSfcStepContents(stepsAst, a.line, c.line, true));
+  const swapped = parse(roundTrip(stepsAst));
+  const swappedA = q.stepsOf(swapped).find((step) => step.name === 'c');
+  const swappedC = q.stepsOf(swapped).find((step) => step.name === 'a');
+  assert(swappedA, 'free cross-chart swaps trade step names');
+  assert(swappedC);
+  assert.strictEqual(
+    swappedA.body.find((item) => item.type === 'Action').targets[0].target,
+    'y',
+    'the actions trade places across charts',
+  );
+  assert.strictEqual(
+    swappedC.body.find((item) => item.type === 'Action').targets[0].target,
+    'x',
+  );
+
+  const condAst = parse(source);
+  const firstTr = q.stepsOf(condAst)[0].body.find((item) => item.type === 'Transition');
+  const secondTr = condAst.items.filter((item) => item.type === 'Chart')[1].body[0].body.find(
+    (item) => item.type === 'Transition',
+  );
+  assert.strictEqual(edit.swapSfcConditions(condAst, firstTr.line, secondTr.line), false);
+  assert(edit.swapSfcConditions(condAst, firstTr.line, secondTr.line, true));
+  const condAfter = parse(roundTrip(condAst));
+  assert.strictEqual(
+    condAfter.items.filter((item) => item.type === 'Chart')[0].body[0].body.find(
+      (item) => item.type === 'Transition',
+    ).cond,
+    'done',
+  );
+  assert.strictEqual(
+    condAfter.items.filter((item) => item.type === 'Chart')[1].body[0].body.find(
+      (item) => item.type === 'Transition',
+    ).cond,
+    'ready',
+  );
+
+  const actionAst = parse(source);
+  const sourceStep = q.stepsOf(actionAst).find((step) => step.name === 'a');
+  const targetStep = q.stepsOf(actionAst).find((step) => step.name === 'd');
+  const action = sourceStep.body.find((item) => item.type === 'Action');
+  assert(edit.moveSfcActionBoxToStep(actionAst, action.line, 0, targetStep.line, true));
+  const actionAfter = parse(roundTrip(actionAst));
+  assert(!q.stepsOf(actionAfter).find((step) => step.name === 'a').body.some((item) => item.type === 'Action'));
+  assert(
+    q.stepsOf(actionAfter)
+      .find((step) => step.name === 'd')
+      .body.some((item) => item.type === 'Action' && item.targets[0].target === 'x'),
+  );
+});
+
+test('edits: cross-chart step swap tolerates a duplicate idle name', () => {
+  const ast = parse(`CHART drive
+INITIAL STEP idle
+	ACTION NOW
+		FOR motor := TRUE;
+	END_ACTION;
+	TRANSITION TO running WHEN start_pb;
+END_STEP;
+END_CHART;
+CHART tank
+INITIAL STEP idle
+	TRANSITION TO draining WHEN tank_full;
+END_STEP;
+STEP draining
+	ACTION NOW
+		FOR drain_valve := TRUE;
+	END_ACTION;
+	TRANSITION TO idle WHEN tank_empty;
+END_STEP;
+END_CHART;`);
+  const idle = q.stepsOf(ast).find((step) => step.name === 'idle');
+  const draining = q.stepsOf(ast).find((step) => step.name === 'draining');
+  assert(edit.swapSfcStepContents(ast, idle.line, draining.line, true));
+  const after = parse(roundTrip(ast));
+  const charts = after.items.filter((item) => item.type === 'Chart');
+  const driveStep = charts[0].body[0];
+  const tankNames = charts[1].body.filter((step) => step.type === 'Step').map((step) => step.name);
+  const tankIdle = charts[1].body.find((step) => step.type === 'Step' && step.name === 'idle');
+  assert.strictEqual(driveStep.name, 'draining', 'the dragged step takes the other name');
+  assert.deepStrictEqual(tankNames.sort(), ['idle', 'idle_2'].sort());
+  assert.strictEqual(
+    driveStep.body.find((item) => item.type === 'Action').targets[0].target,
+    'drain_valve',
+  );
+  assert.strictEqual(
+    tankIdle.body.find((item) => item.type === 'Action').targets[0].target,
+    'motor',
+  );
+  assert.match(roundTrip(after), /INITIAL STEP idle_2/, 'the clashing local step is renamed');
+});
+
+test('edits: transition conditions swap without moving their transitions', () => {
+  const ast = parse(PARALLEL_SFC);
+  const idle = q.stepsOf(ast).find((step) => step.name === 'idle');
+  const ramp = q.stepsOf(ast).find((step) => step.name === 'ramp');
+  const first = idle.body.find((item) => item.type === 'Transition');
+  const next = ramp.body.find((item) => item.type === 'Transition');
+  const firstTargets = first.to.slice();
+  const nextTargets = next.to.slice();
+  assert(edit.swapSfcConditions(ast, first.line, next.line));
+  const after = parse(roundTrip(ast));
+  const idleAfter = q.stepsOf(after).find((step) => step.name === 'idle');
+  const rampAfter = q.stepsOf(after).find((step) => step.name === 'ramp');
+  const firstAfter = idleAfter.body.find((item) => item.type === 'Transition');
+  const nextAfter = rampAfter.body.find((item) => item.type === 'Transition');
+  assert.strictEqual(firstAfter.cond, 'ramp_done');
+  assert.strictEqual(nextAfter.cond, 'start');
+  assert.deepStrictEqual(firstAfter.to, firstTargets);
+  assert.deepStrictEqual(nextAfter.to, nextTargets);
+});
+
+test('edits: swapping step contents exchanges names and actions but keeps transitions in place', () => {
+  const ast = parse(PARALLEL_SFC);
+  const ramp = q.stepsOf(ast).find((step) => step.name === 'ramp');
+  const production = q.stepsOf(ast).find((step) => step.name === 'production');
+  assert(edit.swapSfcStepContents(ast, ramp.line, production.line));
+  const after = parse(roundTrip(ast));
+  const steps = q.stepsOf(after);
+  const first = steps[1];
+  const productionStep = steps.find((step) => step.name === 'production');
+  const rampStep = steps.find((step) => step.name === 'ramp');
+  assert(productionStep);
+  assert(rampStep);
+  assert.strictEqual(productionStep, first, 'the first position now holds production');
+  const targets = (step) =>
+    step.body
+      .filter((item) => item.type === 'Action')
+      .flatMap((item) =>
+        item.targets
+          .map((target) => target.target)
+          .concat(
+            (item.scopes || []).flatMap((scope) =>
+              scope.targets.map((target) => target.target),
+            ),
+          ),
+      );
+  assert.deepStrictEqual(targets(productionStep), [
+    'production_enable',
+    'active_speed',
+  ]);
+  assert.deepStrictEqual(targets(rampStep), ['speed_target', 'feed_forward_value']);
+  assert.deepStrictEqual(
+    productionStep.body.find((item) => item.type === 'Transition').to,
+    ['motor', 'pressure'],
+    'the transition skeleton stays at the old ramp position',
+  );
+  assert(!rampStep.body.some((item) => item.type === 'Transition'));
+  const idle = steps.find((step) => step.name === 'idle');
+  assert.deepStrictEqual(idle.body.find((item) => item.type === 'Transition').to, [
+    'production',
+  ]);
+});
+
+test('edits: alternative branches swap conditions and step order together', () => {
+  const alt = `CHART c
+INITIAL STEP S1
+	TRANSITION TO S2 WHEN t1;
+	TRANSITION TO S3 WHEN t2;
+END_STEP;
+STEP S2
+	TRANSITION TO S4 WHEN t3;
+END_STEP;
+STEP S3
+	TRANSITION TO S4 WHEN t4;
+END_STEP;
+STEP S4
+END_STEP;
+END_CHART;`;
+  const ast = parse(alt);
+  const s1 = q.stepsOf(ast).find((step) => step.name === 'S1');
+  assert(edit.swapSfcBranches(ast, s1.line, 'alternatives', 0, 0, 1));
+  const after = parse(roundTrip(ast));
+  const s1After = q.stepsOf(after).find((step) => step.name === 'S1');
+  const conditions = s1After.body
+    .filter((item) => item.type === 'Transition')
+    .map((item) => item.cond);
+  assert.deepStrictEqual(conditions, ['t2', 't1']);
+  const stepOrder = nodesOf(after)
+    .filter((node) => node.type === 'Step')
+    .map((node) => node.name);
+  assert.ok(stepOrder.indexOf('S3') < stepOrder.indexOf('S2'));
+});
+
+test('edits: alternative branches of different length keep every step after its predecessor', () => {
+  const alt = `CHART c
+INITIAL STEP S1
+\tTRANSITION TO S5 WHEN t2;
+\tTRANSITION TO S2 WHEN t1;
+END_STEP;
+STEP S5
+\tTRANSITION TO S3 WHEN t5;
+END_STEP;
+STEP S3
+\tTRANSITION TO S4 WHEN t4;
+END_STEP;
+STEP S2
+\tTRANSITION TO S4 WHEN t3;
+END_STEP;
+STEP S4
+END_STEP;
+END_CHART;`;
+  const names = (ast) =>
+    nodesOf(ast)
+      .filter((node) => node.type === 'Step')
+      .map((node) => node.name);
+  const ast = parse(alt);
+  const s1 = q.stepsOf(ast).find((step) => step.name === 'S1');
+  assert(edit.swapSfcBranches(ast, s1.line, 'alternatives', 0, 0, 1));
+  const after = parse(roundTrip(ast));
+  // Every step still comes after the step that leads to it, so no transition turns into a
+  // backward jump; the longer branch keeps its own steps together and in order.
+  assert.deepStrictEqual(names(after), ['S1', 'S2', 'S5', 'S3', 'S4']);
+  const s1After = q.stepsOf(after).find((step) => step.name === 'S1');
+  assert.deepStrictEqual(
+    s1After.body.filter((item) => item.type === 'Transition').map((item) => item.cond),
+    ['t1', 't2'],
+  );
+  // Swapping back restores the original order.
+  const again = parse(roundTrip(after));
+  const s1Again = q.stepsOf(again).find((step) => step.name === 'S1');
+  assert(edit.swapSfcBranches(again, s1Again.line, 'alternatives', 0, 0, 1));
+  assert.deepStrictEqual(names(parse(roundTrip(again))), ['S1', 'S5', 'S3', 'S2', 'S4']);
+});
+
+test('edits: swapping when the later branch is the longer one', () => {
+  const alt = `CHART c
+INITIAL STEP S1
+\tTRANSITION TO S2 WHEN t1;
+\tTRANSITION TO S5 WHEN t2;
+END_STEP;
+STEP S2
+\tTRANSITION TO S4 WHEN t3;
+END_STEP;
+STEP S5
+\tTRANSITION TO S6 WHEN t5;
+END_STEP;
+STEP S6
+\tTRANSITION TO S3 WHEN t6;
+END_STEP;
+STEP S3
+\tTRANSITION TO S4 WHEN t4;
+END_STEP;
+STEP S4
+END_STEP;
+END_CHART;`;
+  const ast = parse(alt);
+  const s1 = q.stepsOf(ast).find((step) => step.name === 'S1');
+  assert(edit.swapSfcBranches(ast, s1.line, 'alternatives', 0, 0, 1));
+  const after = parse(roundTrip(ast));
+  const order = nodesOf(after)
+    .filter((node) => node.type === 'Step')
+    .map((node) => node.name);
+  // The three-step branch now leads, and no step sits before a step that leads to it.
+  assert.deepStrictEqual(order, ['S1', 'S5', 'S6', 'S3', 'S2', 'S4']);
+});
+
+test('edits: terminal subbranches of a join can also swap places', () => {
+  const ast = parse(PARALLEL_SFC);
+  const join = nodesOf(ast).find((item) => item.type === 'JoinTransition');
+  assert(edit.swapSfcBranches(ast, join.line, 'join', 0, 0, 1));
+  const after = parse(roundTrip(ast));
+  const joinAfter = nodesOf(after).find((item) => item.type === 'JoinTransition');
+  assert.deepStrictEqual(joinAfter.to, ['monitor', 'production']);
+  const stepOrder = nodesOf(after)
+    .filter((node) => node.type === 'Step')
+    .map((node) => node.name);
+  assert(stepOrder.indexOf('monitor') < stepOrder.indexOf('production'));
+});
+
+test('edits: before/after step nodes add transitions around boundary steps', () => {
+  const startAst = parse(PARALLEL_SFC);
+  const idle = q.stepsOf(startAst).find((step) => step.name === 'idle');
+  assert(
+    edit.insertSfcStepAtNode(
+      startAst,
+      { kind: 'before-step', line: idle.line, target: 'idle' },
+      'prologue',
+    ),
+  );
+  const started = parse(roundTrip(startAst));
+  const prologue = q.stepsOf(started).find((step) => step.name === 'prologue');
+  const idleAfter = q.stepsOf(started).find((step) => step.name === 'idle');
+  assert.strictEqual(prologue.initial, true);
+  assert.strictEqual(idleAfter.initial, false);
+  assert.deepStrictEqual(
+    prologue.body.find((item) => item.type === 'Transition').to,
+    ['idle'],
+  );
+
+  const endAst = parse(PARALLEL_SFC);
+  const production = q.stepsOf(endAst).find((step) => step.name === 'production');
+  assert(
+    edit.insertSfcStepAtNode(
+      endAst,
+      { kind: 'after-step', line: production.line, source: 'production' },
+      'epilogue',
+    ),
+  );
+  const ended = parse(roundTrip(endAst));
+  const productionAfter = q.stepsOf(ended).find((step) => step.name === 'production');
+  assert.deepStrictEqual(
+    productionAfter.body.find((item) => item.type === 'Transition').to,
+    ['epilogue'],
+  );
+});
+
+test('edits: a transition-after node keeps a fork behind the new step', () => {
+  const ast = parse(PARALLEL_SFC);
+  const ramp = q.stepsOf(ast).find((step) => step.name === 'ramp');
+  const fork = ramp.body.find((item) => item.type === 'Transition');
+  assert.deepStrictEqual(fork.to, ['motor', 'pressure']);
+  assert(
+    edit.insertSfcStepAtNode(
+      ast,
+      { kind: 'transition-after', line: fork.line },
+      'fork_gate',
+    ),
+  );
+  const after = parse(roundTrip(ast));
+  const rampAfter = q.stepsOf(after).find((step) => step.name === 'ramp');
+  assert.deepStrictEqual(
+    rampAfter.body.find((item) => item.type === 'Transition').to,
+    ['fork_gate'],
+  );
+  const gate = q.stepsOf(after).find((step) => step.name === 'fork_gate');
+  assert.deepStrictEqual(
+    gate.body.find((item) => item.type === 'Transition').to,
+    ['motor', 'pressure'],
+  );
 });
 
 test('graphical Delete removes a selected SFC synchronising join but preserves its steps', () => {
@@ -1518,10 +2273,9 @@ test('block menu: functions are grouped by category and all are known to the blo
   const groups = fbdCmds.BLOCK_GROUPS.map((g) => g[0]);
   [
     'Math',
-    'Comparison',
-    'Selection',
-    'Control',
     'Logic',
+    'Selection',
+    'Gates',
     'Counters',
     'Timers',
     'Triggers',
@@ -1533,7 +2287,10 @@ test('block menu: functions are grouped by category and all are known to the blo
   assert(names.includes('sr') && names.includes('rs'), 'the IEC bistables');
   assert(!names.includes('flipflop'), 'no custom flipflop');
   assert(!names.includes('pid'), 'PID is not a built-in block');
+  assert(!names.includes('error') && !names.includes('delay'), 'Error and Delay are user-defined types');
   assert.strictEqual(block.pinsOf('pid'), null, 'PID has no built-in pin interface');
+  assert.strictEqual(block.pinsOf('error'), null, 'Error has no built-in pin interface');
+  assert.strictEqual(block.pinsOf('delay'), null, 'Delay has no built-in pin interface');
   assert.strictEqual(block.pinsOf('flipflop'), null, 'flipflop is not a library block');
 });
 
@@ -1572,7 +2329,8 @@ test('block menu: numeric functions get a data type, other blocks do not', () =>
   assert.strictEqual(blockType('add', 'real'), 'add_real');
   assert.strictEqual(blockType('gt', 'udint'), 'gt_udint');
   assert.strictEqual(blockType('limit', 'lreal'), 'limit_lreal');
-  assert.strictEqual(blockType('delay', 'sint'), 'delay_sint');
+  assert.strictEqual(blockType('sel', 'real'), 'sel_real');
+  assert.strictEqual(blockType('delay', 'sint'), 'delay');
   ['and', 'not', 'ton', 'ctud', 'sr', 'r_trig'].forEach((fn) => {
     assert(!isTyped(fn), fn);
     assert.strictEqual(blockType(fn, 'int'), fn);

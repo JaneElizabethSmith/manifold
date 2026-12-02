@@ -17,9 +17,10 @@ function test(name, fn) {
   }
 }
 
-test('Manifold is the document title and visible application name', () => {
+test('Manifold is the document title; the header shows only the brand mark, without a name or separator', () => {
   assert(/<title>Manifold<\/title>/.test(html));
-  assert(/<h1>Manifold<\/h1>/.test(html));
+  assert(!/<h1>/.test(html));
+  assert(!/header h1::after/.test(css));
   assert(!/Graphical Editor for IL/.test(html));
   assert.strictEqual(packageJson.name, 'manifold');
 });

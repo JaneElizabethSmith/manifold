@@ -1580,3 +1580,29 @@ test('every BRANCH line, including the first of a group, has its own path to sel
     ),
   );
 });
+
+// A SPLIT that opens the rung keeps its bar clear of the left power rail.
+{
+  const { renderProgram: renderLd } = require(path.join(ROOT, 'js/render/program.js'));
+  const ast = IL.parse(`RUNG r
+    SPLIT
+        OTE run_lamp;
+    END_SPLIT;
+    SPLIT
+        TON timer1(PT := T#3s);
+        OTE horn;
+    END_SPLIT;
+    XIC motor;
+    OTE motor_ok;
+END_RUNG;
+`);
+  const svg = renderLd(ast, {});
+  const rail = Number(svg.match(/<line class="r" x1="([\d.]+)" y1="[\d.]+" x2="\1"/)[1]);
+  const bars = Array.from(
+    svg.matchAll(/<line class="w" x1="([\d.]+)" y1="([\d.]+)" x2="\1" y2="([\d.]+)"/g),
+  )
+    .filter((m) => Number(m[3]) > Number(m[2]) && Number(m[1]) > rail && Number(m[1]) < rail + 120)
+    .map((m) => Number(m[1]));
+  assert(bars.length, 'the split bar is drawn');
+  assert(Math.min(...bars) - rail >= 30, 'the split bar stands clear of the power rail');
+}

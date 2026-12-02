@@ -303,14 +303,12 @@
       sev,
       `<rect class="pj-title-hit pj-resource-title-hit" x="${x + 9}" y="${y + 27}" width="${Math.max(28, resourceName.length * CHB + 14)}" height="22" rx="2"/>` +
         fieldText(x + 14, y + 42, resourceName, 'pj-resource-name pj-resource-title-text', null, 'name') +
+        `<rect class="pj-target-badge" x="${targetX}" y="${y + 27}" width="${targetW}" height="19" rx="9.5"/>` +
+        fieldText(targetX + targetW / 2, y + 40, targetText, 'pj-target-text', 'middle', 'value') +
         tip(`RESOURCE ${r.name} ON ${r.target}`),
       'pj-resource-title',
     );
-    const resourceHeader =
-      text(x + 14, y + 18, 'RESOURCE', 'pj-eyebrow') +
-      resourceHandle +
-      `<rect class="pj-target-badge" x="${targetX}" y="${y + 27}" width="${targetW}" height="19" rx="9.5"/>` +
-      fieldText(targetX + targetW / 2, y + 40, targetText, 'pj-target-text', 'middle', 'value');
+    const resourceHeader = text(x + 14, y + 18, 'RESOURCE', 'pj-eyebrow') + resourceHandle;
 
     const resourceSeverity = sev.get(r.line);
     const severityClass = resourceSeverity === 'error' ? ' pj-bad' : resourceSeverity === 'warning' ? ' pj-warn' : '';

@@ -168,13 +168,14 @@
         (node.body || []).forEach((child) => visitRungElement(child, rung, groups));
         return;
       }
-      if (['Timer', 'Counter', 'Trigger', 'Bistable', 'FbCall', 'FunCall'].includes(node.type)) {
+      if (['Timer', 'Counter', 'Trigger', 'Bistable', 'Select', 'FbCall', 'FunCall'].includes(node.type)) {
         const instance = node.instance || node.name;
         let defaultPin = null;
         if (node.type === 'Timer') defaultPin = 'IN';
         else if (node.type === 'Counter') defaultPin = node.op === 'CTD' ? 'CD' : 'CU';
         else if (node.type === 'Trigger') defaultPin = 'CLK';
         else if (node.type === 'Bistable') defaultPin = node.op === 'RS' ? 'S' : 'S1';
+        else if (node.type === 'Select') defaultPin = 'g';
         else defaultPin = 'in';
 
         const pins = [defaultPin].concat((node.args || []).map((arg) => arg.name));

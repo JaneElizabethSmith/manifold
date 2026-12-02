@@ -51,9 +51,9 @@
         let end = start;
         for (let k = first - 1; k < last; k++) end += len(k);
 
-        // With the overlay enabled, leave only a caret in the textarea. This keeps native
-        // editing and keyboard input available while the painted strips show the line group.
-        textarea.setSelectionRange(start, highlightLines ? start : end - 1);
+        // With the overlay enabled, the painted strips are the only visual selection; leave the
+        // textarea's caret where it was instead of moving it onto the highlighted lines.
+        if (!highlightLines) textarea.setSelectionRange(start, end - 1);
 
         const top = textarea.scrollTop;
         if ((first - 1) * LINE_HEIGHT < top || last * LINE_HEIGHT > top + textarea.clientHeight) {

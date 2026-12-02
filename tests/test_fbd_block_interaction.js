@@ -358,4 +358,71 @@ assert(escapePrevented, 'Escape is handled by the editor');
 assert.strictEqual(ed.fbd.pendingVariable, null, 'Escape cancels the pending variable selection');
 assert.strictEqual(els.fbdRouteReset.disabled, true, 'Escape clears the selected connection');
 
+// Dragging the VAR_OUTPUT column past the old SVG edge grows the canvas with it, so the
+// column is not clipped while the pointer moves to the right. The original width is restored
+// for the redraw that commits the new column position.
+{
+  const svgAttrs = { width: '500' };
+  const svgEl = {
+    getAttribute(name) { return svgAttrs[name] == null ? null : String(svgAttrs[name]); },
+    setAttribute(name, value) { svgAttrs[name] = String(value); },
+  };
+  const columnAttrs = { 'data-column-width': '146' };
+  const columnGroup = {
+    ownerSVGElement: svgEl,
+    classList: makeClassList(),
+    getAttribute(name) { return columnAttrs[name] == null ? null : columnAttrs[name]; },
+    removeAttribute(name) { delete columnAttrs[name]; },
+    setAttribute(name, value) { columnAttrs[name] = String(value); },
+    closest(selector) {
+      return selector === '.fbd-variable-column' ? columnGroup : null;
+    },
+  };
+  const handleAttrs = {
+    'data-diagram': 'main',
+    'data-column-x': '200',
+    'data-min-x': '150',
+    'data-max-x': '20000',
+  };
+  const columnHandle = {
+    ownerSVGElement: svgEl,
+    getAttribute(name) { return handleAttrs[name] == null ? null : handleAttrs[name]; },
+    closest(selector) {
+      if (selector === '.fbd-variable-column-handle') return columnHandle;
+      if (selector === '.fbd-variable-column') return columnGroup;
+      return null;
+    },
+    setPointerCapture() {},
+  };
+  const columnTarget = {
+    closest(selector) {
+      return selector === '.fbd-variable-column-handle' ? columnHandle : null;
+    },
+  };
+  (viewListeners.pointerdown || []).forEach((callback) => callback({
+    target: columnTarget,
+    clientX: 200,
+    clientY: 50,
+    pointerId: 5,
+    preventDefault() {},
+  }));
+  (viewListeners.pointermove || []).forEach((callback) => callback({
+    target: columnTarget,
+    clientX: 800,
+    clientY: 50,
+    pointerId: 5,
+  }));
+  assert(
+    Number(svgAttrs.width) >= 800 + 146 + 30,
+    `the canvas grows with the dragged column (${svgAttrs.width})`,
+  );
+  (viewListeners.pointerup || []).forEach((callback) => callback({
+    target: columnTarget,
+    pointerId: 5,
+    type: 'pointerup',
+  }));
+  assert.strictEqual(ed.fbd.getLayoutDocument().diagrams.main.outputColumnX, 800);
+  assert.strictEqual(svgAttrs.width, '500', 'the pre-drag canvas width is restored for the redraw');
+}
+
 console.log('ok   free-layout FBD blocks remain selectable/deletable and draggable');

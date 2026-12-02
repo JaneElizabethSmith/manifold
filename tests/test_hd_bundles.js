@@ -23,13 +23,13 @@ function test(name, fn) {
 const dir = path.join(__dirname, '..', 'examples');
 const ex = (f) => fs.readFileSync(path.join(dir, f), 'utf8');
 const blocks = {};
-['holon-block-basic.hd', 'adapter-bundle.hd'].forEach((f) => {
+['holon-basic.hd', 'adapter-bundle.hd'].forEach((f) => {
   const b = IL.parse(ex(f)).items[0];
   blocks[b.name] = b;
 });
 const resolve = (n) => blocks[n] || null;
-const A = 'holon_block_basic_1';
-const C = 'holon_block_basic_2';
+const A = 'holon_basic_1';
+const C = 'holon_basic_2';
 const composite = () => IL.parse(ex('adapter-bundle.hd')).items[0];
 const count = (s, re) => (s.match(re) || []).length;
 
@@ -47,7 +47,7 @@ test('create bundles every wire between two blocks, in both directions', () => {
   assert.match(B.create(L.empty(), composite(), A, A).error, /two different/);
   assert.match(B.create(L.empty(), composite(), A, 'nope').error, /two block instances/);
   const none = IL.parse(
-    'COMPOSITE c\n\tVAR\n\t\tx : holon_block_basic;\n\t\ty : holon_block_basic;\n\tEND_VAR;\nEND_COMPOSITE;\n',
+    'COMPOSITE c\n\tVAR\n\t\tx : holon_basic;\n\t\ty : holon_basic;\n\tEND_VAR;\nEND_COMPOSITE;\n',
   ).items[0];
   assert.match(B.create(L.empty(), none, 'x', 'y').error, /no connection/);
 });
@@ -282,7 +282,7 @@ test('a pin that also carries an ordinary wire stays visible', () => {
   const layout = B.create(L.empty(), block, A, C).layout;
   block.body.find((item) => item.type === 'VarBlock' && item.kind === 'VAR').vars.push({
     name: 'HOLON_BLOCK_BASIC_3',
-    typeRef: 'holon_block_basic',
+    typeRef: 'holon_basic',
   });
   block.body.push({
     type: 'Connect',
@@ -375,8 +375,8 @@ test('ctrl-click multi-selects wires in the holon editor and bundles them; ctrl 
 
 test('the global adapter expand/collapse lives only in the view options, not the command menus', () => {
   const ft = fs.readFileSync(path.join(__dirname, '..', 'js/editor/floating-toolbar.js'), 'utf8');
-  // The right-click context menu and the "More" popover share moreItems(): neither carries
-  // the global toggle any more; the per-bundle action stays, worded for the selected wire.
+  // The right-click context menu (contextItems) carries the commands; it no longer offers the
+  // global toggle, but keeps the per-bundle action worded for the selected wire.
   assert.doesNotMatch(ft, /label: 'Expand \/ collapse adapters'/);
   assert.match(ft, /adapterToggleItem\(ed\.hd && ed\.hd\.selectedWire \? ed\.hd\.selectedWire\(\) : null\)/);
   // The bottom-left view option is purely global: it always expands or collapses every bundle.
@@ -402,7 +402,7 @@ test('a wire from a border pin is routed inside the stepped outline, not along i
   const block = IL.parse(
     'COMPOSITE c\n' +
       '\tEVENT_INPUT\n\t\te : call;\n\tEND_EVENT;\n' +
-      '\tVAR\n\t\tb : holon_block_basic;\n\tEND_VAR;\n' +
+      '\tVAR\n\t\tb : holon_basic;\n\tEND_VAR;\n' +
       '\tCONNECT FROM self.e TO b.client_request_event;\n' +
       'END_COMPOSITE;\n',
   ).items[0];
@@ -422,13 +422,122 @@ test('a wire from a border pin is routed inside the stepped outline, not along i
   assert.strictEqual(points[1].x, points[2].x, 'the run is vertical');
 });
 
-test('the Chart (ECC) add items are offered for a BASIC block only', () => {
-  const { showsEccItems } = require(path.join(__dirname, '..', 'js/editor/floating-toolbar.js'));
+test('the Chart add items are for a BASIC block only, and the event blocks for a COMPOSITE', () => {
+  const { showsEccItems, showsEventBlockItems } = require(path.join(__dirname, '..', 'js/editor/floating-toolbar.js'));
   assert.strictEqual(showsEccItems({ type: 'BasicBlock' }), true, 'a BASIC block has an ECC');
   assert.strictEqual(showsEccItems({ type: 'CompositeBlock' }), false);
   assert.strictEqual(showsEccItems({ type: 'ServiceBlock' }), false);
   assert.strictEqual(showsEccItems(null), false);
   assert.strictEqual(showsEccItems(undefined), false);
+  assert.strictEqual(showsEventBlockItems({ type: 'CompositeBlock' }), true, 'only a COMPOSITE holds instances');
+  assert.strictEqual(showsEventBlockItems({ type: 'BasicBlock' }), false);
+  assert.strictEqual(showsEventBlockItems({ type: 'ServiceBlock' }), false);
+  assert.strictEqual(showsEventBlockItems(null), false);
+  // the ECC group is labelled "Chart", not "Chart (ECC)"
+  const toolbar = fs.readFileSync(path.join(__dirname, '..', 'js/editor/floating-toolbar.js'), 'utf8');
+  assert.match(toolbar, /group: 'Chart',/);
+  assert.doesNotMatch(toolbar, /Chart \(ECC\)/);
+});
+
+test('Shift+click resets the route of an FBD wire or a holon wire', () => {
+  const { routeResetTarget } = require(path.join(__dirname, '..', 'js/editor/floating-toolbar.js'));
+  const on = (...classes) => ({
+    closest(selector) {
+      const wanted = selector.split(',').map((s) => s.trim());
+      return wanted.some((s) => classes.includes(s)) ? {} : null;
+    },
+  });
+  assert.strictEqual(routeResetTarget('hd', on('.hd-wire-group')), '#hdRouteReset', 'a holon wire');
+  assert.strictEqual(routeResetTarget('hd', on('.hd-route-handle')), '#hdRouteReset', 'a holon route handle');
+  assert.strictEqual(routeResetTarget('fbd', on('.fbd-wire')), '#fbdRouteReset', 'an FBD wire');
+  assert.strictEqual(routeResetTarget('hd', on('.fbd-wire')), '', 'an FBD wire is not a holon wire');
+  assert.strictEqual(routeResetTarget('fbd', on('.hd-wire-group')), '', 'a holon wire is not an FBD wire');
+  assert.strictEqual(routeResetTarget('hd', on('.hd-instance')), '', 'a holon block is not a wire');
+  assert.strictEqual(routeResetTarget('ld', on('.hd-wire-group')), '', 'ladder has no wire routes');
+  assert.strictEqual(routeResetTarget('hd', null), '', 'a click without a target is ignored');
+});
+
+test('the outline popover sits left of the floating toolbar like the Add menu', () => {
+  const { popoverAbove } = require(path.join(__dirname, '..', 'js/editor/floating-toolbar.js'));
+  const pane = { left: 600, top: 100, width: 500, height: 400 };
+  const size = { w: 320, h: 100 };
+  // 20 px from the divider, near the bottom: it sits 8 px above the button.
+  assert.deepStrictEqual(popoverAbove({ left: 620, top: 420 }, pane, size), {
+    left: 20,
+    top: 212,
+    width: 320,
+  });
+  // Against the divider it keeps a 4 px margin instead of crossing into the text editor.
+  assert.strictEqual(popoverAbove({ left: 600, top: 420 }, pane, size).left, 4);
+  // Near the right edge it is pushed back inside the pane.
+  assert.strictEqual(popoverAbove({ left: 1050, top: 420 }, pane, size).left, 176);
+  // A narrow pane shrinks the popover instead of letting it overflow.
+  assert.strictEqual(popoverAbove({ left: 620, top: 420 }, { ...pane, width: 200 }, size).width, 192);
+  const ft = fs.readFileSync(path.join(__dirname, '..', 'js/editor/floating-toolbar.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'styles/main.css'), 'utf8');
+  const start = ft.indexOf('function openOutline');
+  const openOutline = ft.slice(start, ft.indexOf('function chooseStepDelete', start));
+  assert.doesNotMatch(
+    openOutline,
+    /placeAbove\(/,
+    'the outline popover no longer anchors over the toolbar button',
+  );
+  assert.match(css, /\.ft-pop\s*\{[^}]*right:\s*66px/s, 'the default popover sits left of the strip');
+  assert.match(
+    ft,
+    /hd: \['select', 'connect', 'bundle', 'ungroup', 'outline', 'add', 'more'\]/,
+    'bundle, ungroup and outline sit between Connect and Add',
+  );
+  assert.doesNotMatch(
+    ft,
+    /optionButton\('(bundle|ungroup|outline)'/,
+    'the three holon tools no longer live in the bottom-left view options',
+  );
+  assert.match(
+    ft,
+    /slider\.addEventListener\('input',[\s\S]*?ed\.hd\.setOutline\(size\.w, size\.h, true\);[\s\S]*?showActual\(\);/,
+    'dragging the slider resizes the outline immediately',
+  );
+  assert.match(
+    ft,
+    /slider\.addEventListener\('change',[\s\S]*?ed\.hd\.setOutline\(size\.w, size\.h\);/,
+    'releasing the slider commits the final size',
+  );
+  assert.match(openOutline, /const capW = Math\.max\(4000, base\.w, info\.minW \+ 400\);/);
+  assert.match(openOutline, /const capH = Math\.max\(3000, base\.h, info\.minH \+ 400\);/);
+  assert.match(openOutline, /slider\.min = String\(minPercent\);/);
+  assert.match(openOutline, /slider\.max = String\(maxPercent\);/);
+  assert.doesNotMatch(
+    openOutline,
+    /slider\.value = '100'/,
+    'the slider does not reset to 100% after each commit',
+  );
+  const hd = fs.readFileSync(path.join(__dirname, '..', 'js/editor/commands/hd.js'), 'utf8');
+  assert.match(
+    hd,
+    /function setOutline\(w, h, preview\)[\s\S]*?ed\.update\(preview \? \{ recordHistory: false \} : undefined\);/,
+    'the live preview does not add one Undo step per slider movement',
+  );
+  const editor = fs.readFileSync(path.join(__dirname, '..', 'js/editor/editor.js'), 'utf8');
+  assert.match(
+    editor,
+    /if \(!options \|\| options\.recordHistory !== false\)\s*history\.pushState\(/,
+    'update() can skip recording a history state for a preview',
+  );
+});
+
+test('the bottom-right size handle resizes the outline while dragging', () => {
+  const hd = fs.readFileSync(path.join(__dirname, '..', 'js/editor/commands/hd.js'), 'utf8');
+  assert.match(
+    hd,
+    /drag\.result = size;\s*\/\/ Resize the drawn outline live; only the drop records one Undo step\.\s*const next = hdLayout\.normalize\(layoutDocument\)\.document;\s*next\.outline = size;\s*layoutDocument = next;\s*ed\.update\(\{ recordHistory: false \}\);/,
+    'each pointer move redraws the resized outline without recording history',
+  );
+  assert.match(
+    hd,
+    /function cancel\(\)[\s\S]*?d\.kind === 'resize'[\s\S]*?delete next\.outline;[\s\S]*?ed\.update\(\);/,
+    'cancelling a resize restores the outline it started from',
+  );
 });
 
 console.log(passed + ' adapter bundle tests passed');

@@ -14,16 +14,18 @@
 
   const HOLON = ['BasicBlock', 'CompositeBlock', 'ServiceBlock'];
   const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
-  const KINDS = ['eventIn', 'eventOut', 'varIn', 'varOut', 'varInOut', 'local'];
+  // No "variable in/out": an in-out value is not a variable-data port, so the editor never adds one.
+  const KINDS = ['eventIn', 'eventOut', 'varIn', 'varOut', 'local'];
   const VAR_KIND = { varIn: 'VAR_INPUT', varOut: 'VAR_OUTPUT', varInOut: 'VAR_IN_OUT', local: 'VAR' };
 
   const blockOf = (ast) => (ast && ast.items.find((i) => HOLON.indexOf(i.type) >= 0)) || null;
 
   /** Which kinds of declaration a block accepts. A SERVICE shows its interface only. */
-  const allowedKinds = (type) => (type === 'ServiceBlock' ? KINDS.slice(0, 5) : KINDS.slice());
+  const allowedKinds = (type) =>
+    type === 'ServiceBlock' ? ['eventIn', 'eventOut', 'varIn', 'varOut'] : KINDS.slice();
 
-  /** The label of the `local` kind: an instance in a COMPOSITE, an internal variable in a BASIC. */
-  const localLabel = (type) => (type === 'CompositeBlock' ? 'Block instance' : 'Internal variable or algorithm');
+  /** The label of the `local` kind: an instance in a COMPOSITE, a variable in a BASIC. */
+  const localLabel = (type) => (type === 'CompositeBlock' ? 'Block instance' : 'Variable');
 
   // ---- where things go: events, VAR_INPUT, VAR_OUTPUT, VAR, the ECC, the CONNECT lines
   function rankOf(item) {
@@ -99,13 +101,79 @@
     return { ok: true, name };
   }
 
-  /** Adds CONNECT FROM from TO to. A second target of one source joins the existing line. */
+  // ---- clustering of CONNECT lines (the same grouping the Format button uses, see js/il.js)
+  const ownerOfRef = (ref) => (String(ref).indexOf('.') < 0 ? null : String(ref).slice(0, String(ref).indexOf('.')));
+  const pinOfRef = (ref) => String(ref).slice(String(ref).lastIndexOf('.') + 1).replace(/\[.*$/, '');
+  const isEventRef = (ref) => /_event$/i.test(pinOfRef(ref));
+
+  /** The names of the block instances declared in a COMPOSITE. */
+  function instanceNames(block) {
+    const names = new Set();
+    if (block.type !== 'CompositeBlock') return names;
+    (block.body || []).forEach((i) => {
+      if (i.type === 'VarBlock' && i.kind === 'VAR') i.vars.forEach((v) => names.add(v.name));
+    });
+    return names;
+  }
+
+  /**
+   * Describes a connection that runs between two block instances: `pair` is the two names as one
+   * key whatever the direction, `event` says whether it is an event wire. Null for a connection of
+   * the block's own pins or of an algorithm, which are not clustered by pair.
+   */
+  function pairInfo(names, from, targets) {
+    if (!names.size) return null;
+    const owners = [ownerOfRef(from)].concat(targets.map(ownerOfRef));
+    if (!owners.every((o) => o !== null && names.has(o))) return null;
+    return { pair: [owners[0], owners[1]].sort().join('|'), event: isEventRef(from) || targets.some(isEventRef) };
+  }
+
+  /**
+   * Adds CONNECT FROM from TO to, next to the other wires of the same two block instances: an
+   * event wire after the pair's event wires, a data wire after its data wires. A pair with no
+   * wires yet starts a cluster of its own, separated by a blank line. A second target of one
+   * source joins the existing line when that line already runs to the same instance.
+   */
   function addConnection(block, from, to) {
     const connects = block.body.filter((i) => i.type === 'Connect');
     if (connects.some((c) => c.from === from && c.to.indexOf(to) >= 0)) return { error: `${from} is already connected to ${to}` };
-    const same = connects.find((c) => c.from === from);
-    if (same) same.to.push(to);
-    else insertByRank(block.body, { type: 'Connect', from, to: [to] });
+    const names = instanceNames(block);
+    const info = pairInfo(names, from, [to]);
+    const sameInfo = (c) => pairInfo(names, c.from, c.to);
+    const same = connects.find((c) => {
+      if (c.from !== from) return false;
+      const ci = sameInfo(c);
+      return !info || !ci || ci.pair === info.pair;
+    });
+    if (same) {
+      same.to.push(to);
+      return { ok: true };
+    }
+    const node = { type: 'Connect', from, to: [to] };
+    if (!info) {
+      insertByRank(block.body, node);
+      return { ok: true };
+    }
+    const ofPair = block.body.filter((i) => i.type === 'Connect' && (sameInfo(i) || {}).pair === info.pair);
+    const ofKind = ofPair.filter((i) => sameInfo(i).event === info.event);
+    if (ofKind.length) {
+      // inside the cluster: no blank line of its own
+      block.body.splice(block.body.indexOf(ofKind[ofKind.length - 1]) + 1, 0, node);
+    } else if (ofPair.length && info.event) {
+      // the pair has data wires only: its events go first, as a cluster of their own
+      const first = ofPair[0];
+      node.blankBefore = first.blankBefore === undefined ? true : first.blankBefore;
+      first.blankBefore = true;
+      block.body.splice(block.body.indexOf(first), 0, node);
+    } else if (ofPair.length) {
+      // the pair has event wires only: its data wires follow, as a cluster of their own
+      node.blankBefore = true;
+      block.body.splice(block.body.indexOf(ofPair[ofPair.length - 1]) + 1, 0, node);
+    } else {
+      // a pair that is not wired yet: a new cluster after the last CONNECT
+      insertByRank(block.body, node);
+      if (connects.length) node.blankBefore = true;
+    }
     return { ok: true };
   }
 

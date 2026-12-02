@@ -94,7 +94,7 @@
     if (!hd || topBlocks.length || decl)
       scopes.push({
         type: 'program',
-        label: decl ? 'Global variables' : 'Program',
+        label: decl ? 'VAR_GLOBAL' : 'Program',
         node: ast,
         kinds: decl ? ['VAR_GLOBAL'] : KINDS,
       });
@@ -1201,6 +1201,18 @@
       if (text !== undefined) e.textContent = text;
       return e;
     };
+    // `BASIC name`, `FUNCTION_BLOCK name`, `PROGRAM`: the keyword in an inline code box, then the name.
+    const scopeName = (label) => {
+      const name = el('span', 'vt-scope-name');
+      const parts = /^([A-Z][A-Z_]*)(?: (.+))?$/.exec(label);
+      if (!parts) {
+        name.textContent = label;
+        return name;
+      }
+      name.appendChild(el('code', 'vt-keyword', parts[1]));
+      if (parts[2]) name.appendChild(el('span', 'vt-scope-id', ' ' + parts[2]));
+      return name;
+    };
     let projectConfigurationActive = false;
     // The BASIC, COMPOSITE and SERVICE blocks a COMPOSITE can instantiate: the project's .hd files
     // and the predefined event blocks (E_SPLIT, E_CYCLE, ...).
@@ -2063,7 +2075,7 @@
         if (scope.sourceEndLine) tr.dataset.sourceEndLine = String(scope.sourceEndLine);
         const td = el('td');
         td.colSpan = COLUMNS.length + 2;
-        td.appendChild(el('span', 'vt-scope-name', scope.label === 'Program' ? 'PROGRAM' : scope.label));
+        td.appendChild(scopeName(scope.label === 'Program' ? 'PROGRAM' : scope.label));
         const add = el('button', 'vt-add', '+ Add variable');
         add.type = 'button';
         add.dataset.act = 'add';

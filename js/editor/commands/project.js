@@ -29,11 +29,11 @@
     configuration: [
       ['resource', 'Resource'],
       ['task', 'Task'],
-      ['program', 'Program instance'],
+      ['program', 'Program Instance'],
     ],
     system: [
       ['device', 'Device'],
-      ['dresource', 'Resource of the selected device'],
+      ['dresource', 'Resource'],
       ['application', 'Application'],
     ],
   };
@@ -196,7 +196,6 @@
         // that line (the textarea's own Delete would then remove the program). Its card is
         // highlighted instead; Delete removes the WITH through removeSelectedLink().
         if (node && node.line && path[0] !== 'link') {
-          focusSource();
           source.select(node.line, node.line);
         }
       }

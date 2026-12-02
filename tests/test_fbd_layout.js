@@ -332,7 +332,11 @@ test('FBD calls have a stable block marker in locked and free layouts', () => {
     'DIAGRAM d\n\tc3(CU := rt.Q, CV => level);\nEND_DIAGRAM;\n',
   ).items[0];
   const lockedSvg = layoutFbd(diagram, { c3: 'ctud' }).draw(0, 0);
-  assert(/<g class="fbd-node" data-line="2">/.test(lockedSvg));
+  assert(
+    /<g class="fbd-block fbd-node" data-line="2" data-fbd-block="c3" data-diagram="d">/.test(
+      lockedSvg,
+    ),
+  );
   assert(/<g data-line="2" data-out-pin="CV" data-out-target="level">/.test(lockedSvg));
 
   const freeSvg = layoutFbd(diagram, { c3: 'ctud' }, {
@@ -363,6 +367,18 @@ test('the PID fixture and feedback example render inside renderProgram with clic
       'the label is a handle that selects the DIAGRAM line',
     );
   });
+});
+
+test('the function-block diagram leaves extra room below its DIAGRAM label', () => {
+  const { ast } = load('function-blocks.fbd');
+  const svg = renderProgram(ast);
+  const label = textAt(svg, 'DIAGRAM function_blocks', 'b');
+  const block = svg.match(/<text class="b" x="[^"]+" y="([^"]+)"[^>]*data-blockname="rt">rt<\/text>/);
+  assert(block, 'missing rt block title');
+  assert(
+    Number(block[1]) - label.y >= 30,
+    `the first block starts a little clear of the label (label y=${label.y}, block y=${block[1]})`,
+  );
 });
 
 test('free FBD mode draws interactive variable columns and lets blocks keep explicit positions', () => {

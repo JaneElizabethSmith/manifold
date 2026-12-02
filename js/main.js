@@ -6,6 +6,7 @@
   'use strict';
   if (typeof document === 'undefined') return;
   const editor = IEC.editor.createEditor(document);
+  IEC.modePicker.install(document, document.getElementById('mode'));
   IEC.floatingToolbar.install(document, editor);
   IEC.reorder.install(document, editor);
   IEC.nodes.install(document, editor);

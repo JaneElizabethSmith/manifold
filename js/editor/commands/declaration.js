@@ -146,13 +146,10 @@
     if (ed.selection && typeof ed.selection.clearTextMarks === 'function')
       ed.selection.clearTextMarks();
     if (ed.selection && typeof ed.selection.markText === 'function') {
-      const offsets = sourceOffsetsForRange(textarea.value, range);
       const lines = [];
       for (let line = range.start; line <= range.end; line++) lines.push(line);
-      // Keep a caret, not a native highlighted range, so the overlay is the only app-generated
-      // line highlight while the graphical field keeps focus.
-      if (typeof textarea.setSelectionRange === 'function')
-        textarea.setSelectionRange(offsets.start, offsets.start);
+      // The overlay is the only app-generated line highlight; leave the textarea's caret alone
+      // while the graphical field keeps focus.
       ed.selection.markText(lines);
       return true;
     }
@@ -318,18 +315,11 @@
     function selectSource(node) {
       const first = Math.max(1, Number(node.line) || 1);
       const last = Math.max(first, Number(node.endLine) || first);
-      try {
-        ed.els.src.focus({ preventScroll: true });
-      } catch (_) {
-        ed.els.src.focus();
-      }
       if (ed.source && typeof ed.source.select === 'function') {
         ed.source.select(first, last);
       } else {
         const lines = [];
         for (let line = first; line <= last; line++) lines.push(line);
-        const offsets = sourceOffsetsForRange(ed.els.src.value, { start: first, end: last });
-        if (offsets) ed.els.src.setSelectionRange(offsets.start, offsets.start);
         if (ed.selection && typeof ed.selection.markText === 'function') ed.selection.markText(lines);
       }
       selectLine(first, false);

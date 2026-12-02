@@ -27,7 +27,7 @@ const roundTrips = (ast) => assert.strictEqual(IL.print(IL.parse(IL.print(ast)))
 const lineOf = (block, name) => E.declarations(block).find((d) => d.node.name === name).node.line;
 
 test('an event is added to the block of its direction, and a missing block is created in order', () => {
-  const { ast, block } = load('holon-block-composite.hd');
+  const { ast, block } = load('holon-composite.hd');
   assert.deepStrictEqual(E.addDeclaration(block, { kind: 'eventIn', name: 'stop_event', type: 'manage' }), { ok: true, name: 'stop_event' });
   assert.ok(text(ast).includes('\t\tinitialization_event : manage;\n\t\tstop_event : manage;\n\tEND_EVENT;'));
   const s = IL.parse('SERVICE s\nEND_SERVICE;\n');
@@ -43,7 +43,7 @@ test('an event is added to the block of its direction, and a missing block is cr
 });
 
 test('variables go to VAR_INPUT, VAR_OUTPUT or VAR and print back', () => {
-  const { ast, block } = load('holon-block-basic.hd');
+  const { ast, block } = load('holon-basic.hd');
   assert.ok(E.addDeclaration(block, { kind: 'varIn', name: 'torque', type: 'real' }).ok);
   assert.ok(E.addDeclaration(block, { kind: 'local', name: 'extra', type: 'extra_program' }).ok);
   assert.ok(text(ast).includes('\t\tspeed : bool;\n\t\ttorque : real;\n\tEND_VAR;'));
@@ -52,26 +52,31 @@ test('variables go to VAR_INPUT, VAR_OUTPUT or VAR and print back', () => {
 });
 
 test('an instance can be added to a composite, but not a data type or itself', () => {
-  const { ast, block } = load('holon-block-composite.hd');
-  assert.ok(E.addDeclaration(block, { kind: 'local', name: 'second', type: 'holon_block_basic' }).ok);
+  const { ast, block } = load('holon-composite.hd');
+  assert.ok(E.addDeclaration(block, { kind: 'local', name: 'second', type: 'holon_basic' }).ok);
   assert.match(E.addDeclaration(block, { kind: 'local', name: 'n', type: 'uint' }).error, /not the data type uint/);
-  assert.match(E.addDeclaration(block, { kind: 'local', name: 'm', type: 'holon_block_composite' }).error, /itself/);
+  assert.match(E.addDeclaration(block, { kind: 'local', name: 'm', type: 'holon_composite' }).error, /itself/);
   roundTrips(ast);
 });
 
 test('bad declarations are refused with a message', () => {
-  const { block } = load('holon-block-basic.hd');
+  const { block } = load('holon-basic.hd');
   assert.match(E.addDeclaration(block, { kind: 'varIn', name: '1x', type: 'bool' }).error, /must start with a letter/);
   assert.match(E.addDeclaration(block, { kind: 'varIn', name: 'speed', type: 'bool' }).error, /already declared/);
   assert.match(E.addDeclaration(block, { kind: 'eventIn', name: 'e', type: 'other' }).error, /manage, call, respond/);
   assert.match(E.addDeclaration(block, { kind: 'varIn', name: 'v', type: '' }).error, /Give a type/);
-  const svc = E.blockOf(IL.parse(ex('holon-block-service.hd')));
+  const svc = E.blockOf(IL.parse(ex('holon-service.hd')));
   assert.match(E.addDeclaration(svc, { kind: 'local', name: 'v', type: 'bool' }).error, /cannot have/);
-  assert.deepStrictEqual(E.allowedKinds('ServiceBlock'), ['eventIn', 'eventOut', 'varIn', 'varOut', 'varInOut']);
+  assert.deepStrictEqual(E.allowedKinds('ServiceBlock'), ['eventIn', 'eventOut', 'varIn', 'varOut']);
+  assert.deepStrictEqual(E.allowedKinds('BasicBlock'), ['eventIn', 'eventOut', 'varIn', 'varOut', 'local']);
+  assert.deepStrictEqual(E.allowedKinds('CompositeBlock'), ['eventIn', 'eventOut', 'varIn', 'varOut', 'local']);
+  assert.ok(E.allowedKinds('BasicBlock').indexOf('varInOut') < 0, 'no variable in/out kind');
+  assert.strictEqual(E.localLabel('BasicBlock'), 'Variable');
+  assert.strictEqual(E.localLabel('CompositeBlock'), 'Block instance');
 });
 
 test('a connection is added at the end; a second target joins the same line', () => {
-  const { ast, block } = load('holon-block-composite.hd');
+  const { ast, block } = load('holon-composite.hd');
   assert.ok(E.addConnection(block, 'self.speed', 'implementation.position').ok);
   assert.ok(text(ast).includes('CONNECT FROM self.speed TO (implementation.speed, implementation.position);'));
   assert.match(E.addConnection(block, 'self.speed', 'implementation.position').error, /already connected/);
@@ -80,7 +85,7 @@ test('a connection is added at the end; a second target joins the same line', ()
 });
 
 test('deleting an event removes its connections and its ECC references', () => {
-  const { ast, block } = load('holon-block-basic.hd');
+  const { ast, block } = load('holon-basic.hd');
   const r = E.removeAt(block, lineOf(block, 'configured_event'));
   assert.strictEqual(r.ok, true);
   const out = text(ast);
@@ -92,7 +97,7 @@ test('deleting an event removes its connections and its ECC references', () => {
 });
 
 test('deleting the last event of a direction removes the empty EVENT block', () => {
-  const { ast, block } = load('holon-block-composite.hd');
+  const { ast, block } = load('holon-composite.hd');
   E.removeAt(block, lineOf(block, 'initialization_event'));
   assert.ok(!text(ast).includes('EVENT_INPUT'));
   assert.ok(!text(ast).includes('self.initialization_event'));
@@ -100,11 +105,11 @@ test('deleting the last event of a direction removes the empty EVENT block', () 
 });
 
 test('deleting an instance removes its wires and its ECC actions', () => {
-  const comp = load('holon-block-composite.hd');
+  const comp = load('holon-composite.hd');
   const r = E.removeAt(comp.block, lineOf(comp.block, 'implementation'));
   assert.strictEqual(r.what, 'instance');
   assert.ok(!text(comp.ast).includes('CONNECT'));
-  const basic = load('holon-block-basic.hd');
+  const basic = load('holon-basic.hd');
   E.removeAt(basic.block, lineOf(basic.block, 'set_idle'));
   const out = text(basic.ast);
   assert.ok(!out.includes('set_idle.struct_variable'));
@@ -115,7 +120,7 @@ test('deleting an instance removes its wires and its ECC actions', () => {
 });
 
 test('deleting a connection removes the line, or only one wire of a list', () => {
-  const { ast, block } = load('holon-block-basic.hd');
+  const { ast, block } = load('holon-basic.hd');
   const multi = block.body.find((i) => i.type === 'Connect' && i.from === 'struct_variable' && i.to.length === 2);
   E.removeAt(block, multi.line, 'set_run.struct_variable');
   assert.ok(text(ast).includes('CONNECT FROM struct_variable TO set_idle.struct_variable;'));
@@ -126,7 +131,7 @@ test('deleting a connection removes the line, or only one wire of a list', () =>
 });
 
 test('renaming an event updates connections, ECC actions and transition conditions', () => {
-  const { ast, block } = load('holon-block-basic.hd');
+  const { ast, block } = load('holon-basic.hd');
   assert.ok(E.renameDecl(block, lineOf(block, 'client_request_event'), 'request').ok);
   assert.ok(text(ast).includes('WHEN request AND speed;'));
   assert.ok(E.renameDecl(block, lineOf(block, 'configured_event'), 'ready').ok);
@@ -138,11 +143,11 @@ test('renaming an event updates connections, ECC actions and transition conditio
 });
 
 test('renaming an instance updates its wires, its actions and the algorithm binding', () => {
-  const comp = load('holon-block-composite.hd');
+  const comp = load('holon-composite.hd');
   E.renameDecl(comp.block, lineOf(comp.block, 'implementation'), 'core');
   assert.ok(text(comp.ast).includes('CONNECT FROM self.initialization_event TO core.initialization_event;'));
-  assert.ok(text(comp.ast).includes('core : holon_block_basic;'));
-  const basic = load('holon-block-basic.hd');
+  assert.ok(text(comp.ast).includes('core : holon_basic;'));
+  const basic = load('holon-basic.hd');
   E.renameDecl(basic.block, lineOf(basic.block, 'set_idle'), 'make_idle');
   const out = text(basic.ast);
   assert.ok(out.includes('ACTION make_idle'));
@@ -151,7 +156,7 @@ test('renaming an instance updates its wires, its actions and the algorithm bind
 });
 
 test('rename refuses a clash, a bad name and the same name', () => {
-  const { block } = load('holon-block-basic.hd');
+  const { block } = load('holon-basic.hd');
   const l = lineOf(block, 'speed');
   assert.match(E.renameDecl(block, l, 'position').error, /already declared/);
   assert.match(E.renameDecl(block, l, 'a b').error, /must start/);
@@ -160,7 +165,7 @@ test('rename refuses a clash, a bad name and the same name', () => {
 });
 
 test('after edits the block still validates', () => {
-  const { block } = load('holon-block-basic.hd');
+  const { block } = load('holon-basic.hd');
   E.addDeclaration(block, { kind: 'eventOut', name: 'extra_done', type: 'call' });
   E.renameDecl(block, lineOf(block, 'speed'), 'velocity');
   E.removeAt(block, lineOf(block, 'client_confirmed_event'));

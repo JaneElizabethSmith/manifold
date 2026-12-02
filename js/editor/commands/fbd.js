@@ -13,6 +13,7 @@
       require('../ast-edit.js'),
       require('../../render/fbd-layout.js'),
       require('../../render/fbd.js'),
+      require('../dialog.js'),
     );
   } else {
     const iec = (root.IEC = root.IEC || {});
@@ -24,9 +25,10 @@
       iec.astEdit,
       iec.fbdLayout,
       iec.fbd,
+      iec.dialog,
     );
   }
-})(typeof self !== 'undefined' ? self : this, function (IL, block, validation, q, edit, layoutMeta, fbdRenderer) {
+})(typeof self !== 'undefined' ? self : this, function (IL, block, validation, q, edit, layoutMeta, fbdRenderer, dialogUi) {
   'use strict';
 
   const { IDENT, REF, PIN_VALUE } = validation;
@@ -36,6 +38,7 @@
   ]);
   const BOOL_PINS = {
     and: ['in1', 'in2'], or: ['in1', 'in2'], xor: ['in1', 'in2'], not: ['in'],
+    nand: ['in1', 'in2'], nor: ['in1', 'in2'], xnor: ['in1', 'in2'], imply: ['in1', 'in2'], nimply: ['in1', 'in2'],
     ton: ['IN'], tof: ['IN'], tp: ['IN'], rto: ['IN'], tonr: ['IN', 'R'],
     tofr: ['IN', 'R'], rtor: ['IN', 'R'], ctu: ['CU', 'R'], ctd: ['CD', 'LD'],
     ctud: ['CU', 'CD', 'R', 'LD'], r_trig: ['CLK'], f_trig: ['CLK'],
@@ -45,16 +48,15 @@
   /** The functions and function blocks offered by Add block, grouped by category. */
   const BLOCK_GROUPS = [
     ['Math', ['add', 'sub', 'mul', 'div', 'mod', 'min', 'max', 'neg', 'abs']],
-    ['Comparison', ['gt', 'ge', 'lt', 'le', 'eq', 'ne']],
+    ['Logic', ['gt', 'ge', 'lt', 'le', 'eq', 'ne']],
     ['Selection', ['sel', 'limit']],
-    ['Control', ['error', 'delay']],
-    ['Logic', ['and', 'or', 'xor', 'not']],
+    ['Gates', ['and', 'or', 'not', 'nand', 'nor', 'xor', 'xnor', 'imply', 'nimply']],
     ['Counters', ['ctd', 'ctu', 'ctud']],
     ['Timers', ['tof', 'tofr', 'ton', 'tonr', 'tp', 'rto', 'rtor']],
     ['Triggers', ['f_trig', 'r_trig']],
     ['Bistables', ['sr', 'rs']],
   ];
-  const isTyped = (fn) => BLOCK_GROUPS.slice(0, 4).some((g) => g[1].indexOf(fn) >= 0);
+  const isTyped = (fn) => BLOCK_GROUPS.slice(0, 3).some((g) => g[1].indexOf(fn) >= 0);
   const DEFAULT_TYPE = 'real';
   const TIMER_TYPES = /^(ton|tof|tonr|tofr|tp|rto|rtor)$/;
   const blockType = (fn, dt) => (isTyped(fn) ? `${fn}_${dt}` : fn);
@@ -121,12 +123,12 @@
     const base = block.baseType(String(type || '').toLowerCase());
 
     if (['gt', 'ge', 'lt', 'le', 'eq', 'ne'].includes(base) && direction === 'o') return 'BOOL';
-    if (['add', 'sub', 'mul', 'div', 'mod', 'min', 'max', 'neg', 'abs', 'error', 'gt', 'ge', 'lt', 'le', 'eq', 'ne', 'sel', 'limit', 'delay'].includes(base)) {
+    if (['add', 'sub', 'mul', 'div', 'mod', 'min', 'max', 'neg', 'abs', 'gt', 'ge', 'lt', 'le', 'eq', 'ne', 'sel', 'limit'].includes(base)) {
       if (base === 'sel' && pin === 'g') return 'BOOL';
       return numericType.toUpperCase();
     }
     if (BOOL_PINS[base] && BOOL_PINS[base].includes(pin)) return 'BOOL';
-    if (['and', 'or', 'xor', 'not', 'r_trig', 'f_trig', 'sr', 'rs'].includes(base) && direction === 'o')
+    if (['and', 'or', 'xor', 'not', 'nand', 'nor', 'xnor', 'imply', 'nimply', 'r_trig', 'f_trig', 'sr', 'rs'].includes(base) && direction === 'o')
       return 'BOOL';
     if (/^(ton|tof|tp|rto|tonr|tofr|rtor)$/.test(base)) {
       if (pin === 'PT') return 'TIME';
@@ -259,6 +261,23 @@
     const targetType = pinType(ast, input.b, input.p, 'i');
     return compatibilityError(targetType, sourceType ? typeInfo(ast, sourceType) : null, ast,
       `${input.b}.${input.p}`);
+  }
+
+  /** Add an empty FBD diagram, choosing a stable default name when none is supplied. */
+  function addDiagram(ast, requestedName) {
+    const diagrams = q.diagramsOf(ast);
+    let name = String(requestedName || '').trim();
+    if (!name) {
+      let index = 1;
+      do name = `diagram${index++}`;
+      while (diagrams.some((diagram) => diagram.name === name));
+    }
+    if (!IDENT.test(name)) return { error: 'Enter a valid diagram name' };
+    if (diagrams.some((diagram) => diagram.name === name))
+      return { error: `Diagram ${name} already exists` };
+    const diagram = { type: 'Diagram', name, body: [] };
+    ast.items.push(diagram);
+    return { diagram };
   }
 
   function install(ed) {
@@ -532,21 +551,47 @@
       return els.view && els.view.ownerDocument && els.view.ownerDocument.defaultView;
     }
 
-    function addVariableFromColumn(direction, diagramName) {
-      const win = dialogWindow();
-      if (!win || typeof win.prompt !== 'function') return;
-      const label = direction === 'input' ? 'VAR_INPUT' : 'VAR_OUTPUT';
-      const name = win.prompt(`New ${label} variable name:`, direction === 'input' ? 'input1' : 'output1');
-      if (name === null) return;
-      const typeRef = win.prompt('IEC data type:', 'BOOL');
-      if (typeRef === null) return;
-      const variableName = name.trim();
-      const variableType = typeRef.trim();
+    /** The data types offered as one-click choices in the Add variable dialog. */
+    const COMMON_VARIABLE_TYPES = ['BOOL', 'INT', 'DINT', 'REAL', 'TIME', 'STRING'];
+
+    /** `input1`, `input2`... : the first name that is not declared yet. */
+    function suggestVariableName(ast, direction) {
+      const base = direction === 'input' ? 'input' : 'output';
+      let index = 1;
+      while (q.isDeclared(ast, `${base}${index}`)) index++;
+      return `${base}${index}`;
+    }
+
+    /** User-defined data types (structures, enumerations...) declared in this file. */
+    function declaredTypeNames(ast) {
+      const names = [];
+      (ast.items || []).forEach((item) => {
+        if (item && /Type$/.test(item.type || '') && item.name && names.indexOf(item.name) < 0) names.push(item.name);
+      });
+      return names;
+    }
+
+    function variableNameError(ast, name) {
+      if (!name) return 'Enter a name for the variable';
+      if (!IDENT.test(name)) return validation.MESSAGES.identOnly;
+      if (q.isDeclared(ast, name)) return 'That variable name is already declared';
+      return '';
+    }
+
+    function variableTypeError(typeRef) {
+      if (!typeRef) return 'Choose or type a data type';
+      if (!IDENT.test(typeRef)) return 'Enter a simple IEC or user-defined type name';
+      return '';
+    }
+
+    /** Declares the variable in its VAR_INPUT / VAR_OUTPUT section and refreshes the diagram. */
+    function commitVariable(direction, diagramName, variableName, variableType) {
       const ast = ed.tryParse();
       if (!ast) return ed.note(validation.MESSAGES.fixText);
-      if (!IDENT.test(variableName)) return ed.note(validation.MESSAGES.identOnly);
-      if (q.isDeclared(ast, variableName)) return ed.note('That variable name is already declared');
-      if (!IDENT.test(variableType)) return ed.note('Enter a simple IEC or user-defined type name');
+      const nameError = variableNameError(ast, variableName);
+      if (nameError) return ed.note(nameError);
+      const typeError = variableTypeError(variableType);
+      if (typeError) return ed.note(typeError);
       const kind = direction === 'input' ? 'VAR_INPUT' : 'VAR_OUTPUT';
       activeDiagramName = diagramName || activeDiagramName;
       const changed = ed.rewrite((next) => {
@@ -560,6 +605,62 @@
       });
       if (changed) ed.info(`Added ${variableName} to ${kind}`);
       return changed;
+    }
+
+    /**
+     * The "+" button of a variable column. The application shows its own dialog (not the
+     * browser's prompt) so the name is validated as you type and the type is a click away.
+     * Resolves to true when a variable was added.
+     */
+    function addVariableFromColumn(direction, diagramName, anchor) {
+      const doc = els.view && els.view.ownerDocument;
+      if (!dialogUi || !doc || typeof doc.createElement !== 'function') return Promise.resolve(false);
+      const ast = ed.tryParse();
+      if (!ast) {
+        ed.note(validation.MESSAGES.fixText);
+        return Promise.resolve(false);
+      }
+      const isInput = direction === 'input';
+      const kind = isInput ? 'VAR_INPUT' : 'VAR_OUTPUT';
+      const userTypes = declaredTypeNames(ast);
+      const chips = [{ label: 'Common', items: COMMON_VARIABLE_TYPES.map((value) => ({ value })) }];
+      if (userTypes.length) chips.push({ label: 'Your types', items: userTypes.map((value) => ({ value })) });
+      return dialogUi.open(doc, {
+        anchor,
+        title: isInput ? 'Add input variable' : 'Add output variable',
+        subtitle: isInput
+          ? 'Declare a value that enters this program. Wire it to any block input pin.'
+          : 'Declare a value that leaves this program. Assign any block output pin to it.',
+        badge: kind,
+        tone: isInput ? 'input' : 'output',
+        confirmLabel: 'Add variable',
+        fields: [
+          {
+            id: 'name',
+            label: 'Name',
+            value: suggestVariableName(ast, direction),
+            placeholder: isInput ? 'e.g. start_button' : 'e.g. valve_open',
+            help: 'Letters, digits and _ only. Must not start with a digit.',
+            validate: (value) => {
+              // The source can change while the dialog is open; check against the latest text.
+              const latest = ed.tryParse() || ast;
+              return variableNameError(latest, value);
+            },
+          },
+          {
+            id: 'type',
+            label: 'Data type',
+            value: 'BOOL',
+            placeholder: 'BOOL',
+            help: 'Pick a common type, or type any IEC type (LREAL, WORD...) or one of your own.',
+            chips,
+            validate: (value) => variableTypeError(value),
+          },
+        ],
+      }).then((values) => {
+        if (!values) return false;
+        return !!commitVariable(direction, diagramName, values.name, values.type);
+      });
     }
 
     function renameVariableFromColumn(oldName, diagramName) {
@@ -667,6 +768,12 @@
 
       activeDiagramName = diagram.name;
       meta.blocks = result.positions;
+      // The VAR_OUTPUT column stays where the user put it. Only when the arranged
+      // blocks no longer fit in front of it does it move, and then only as far as needed.
+      if (Number.isFinite(result.right)) {
+        const needed = result.right + (result.outputColumnGap || 90);
+        meta.outputColumnX = Math.max(Number.isFinite(meta.outputColumnX) ? meta.outputColumnX : 0, needed);
+      }
       // Manual bends are reset as part of Auto-arrange so the new block geometry can
       // be routed from scratch. A single Undo restores both the previous positions
       // and the previous hand-adjusted routes.
@@ -690,6 +797,20 @@
       notifyLayoutChange();
       updateLayoutButton(ed.tryParse());
       ed.info(`${diagram.name}: ${meta.layout === 'free' ? 'FBD (free) enabled' : 'FBD (locked) enabled'}`);
+    }
+
+    /** The global lock: unlock every diagram, or lock them all again when none is locked. */
+    function toggleLayoutAll() {
+      const ast = ed.tryParse();
+      if (!ast) return ed.note(validation.MESSAGES.fixText);
+      const diagrams = q.diagramsOf(ast);
+      if (!diagrams.length) return ed.note('There is no FBD diagram.');
+      const next = diagrams.some((d) => diagramMeta(d.name).layout !== 'free') ? 'free' : 'locked';
+      diagrams.forEach((d) => (diagramMeta(d.name).layout = next));
+      selectedWire = null;
+      notifyLayoutChange();
+      updateLayoutButton(ed.tryParse());
+      ed.info(`All diagrams: FBD (${next}) enabled`);
     }
 
     function selectWire(diagram, key) {
@@ -775,16 +896,6 @@
       );
     }
 
-    /** Focus the source pane without allowing focus itself to scroll the page. */
-    function focusLadderSource() {
-      if (!els.src || typeof els.src.focus !== 'function') return;
-      try {
-        els.src.focus({ preventScroll: true });
-      } catch (error) {
-        els.src.focus();
-      }
-    }
-
     /** Selects a rung block pin so the shared value editor works in LD as well as FBD. */
     function clickLadderPin(b, p, d) {
       els.view.querySelectorAll('g.sel').forEach((g) => g.classList.remove('sel'));
@@ -823,9 +934,6 @@
           ed.selection.mark(lo, true);
         sel.pin = { b, p, d, ld: true, net: true };
         markPin();
-        // Focus the source editor before highlighting so a pin click leaves the caret ready
-        // for keyboard editing; the overlay itself remains visible independently of focus.
-        focusLadderSource();
         ed.source.select(lo, hi);
       } else if (!attached && call && selectMainPinNeighbours(ast, b, p, d)) {
         // A main pin has no SCOPE of its own: the rung wire runs through it, so what feeds it
@@ -837,7 +945,6 @@
           ed.selection.mark(call.s.line, true);
         sel.pin = { b, p, d, ld: true, net: true };
         markPin();
-        focusLadderSource();
         ed.source.select(call.s.line, call.s.line);
       }
       ed.info(
@@ -868,7 +975,6 @@
       );
       const lo = Math.min(...neighbours.map((e) => e.line));
       const hi = Math.max(...neighbours.map((e) => e.endLine || e.line));
-      focusLadderSource();
       if (ed.source && typeof ed.source.select === 'function') ed.source.select(lo, hi);
       return true;
     }
@@ -1038,6 +1144,19 @@
       if (changed) els.nm.value = '';
     });
 
+    if (els.fbdAddDiagram) els.fbdAddDiagram.addEventListener('click', () => {
+      const requestedName = els.nm.value;
+      const ok = ed.rewrite((ast) => {
+        const result = addDiagram(ast, requestedName);
+        if (result.error) {
+          ed.note(result.error);
+          return false;
+        }
+        activeDiagramName = result.diagram.name;
+      });
+      if (ok) els.nm.value = '';
+    });
+
     function targetDiagram(ast) {
       const diagrams = q.diagramsOf(ast);
       let diagram = null;
@@ -1091,8 +1210,55 @@
       }
     });
 
-    // Free-layout canvas interactions: drag blocks, adjust wire segments and add/reset bends.
     const view = els.view;
+
+    /**
+     * Right-click: the diagram under (or nearest to) the pointer becomes the selected one, so
+     * that \"Add...\" in the context menu adds to the diagram the user clicked in rather than to
+     * the last one. A click on one of the diagram's own parts already selects that diagram.
+     */
+    const VICINITY = 60;
+    function diagramAtPoint(ast, clientX, clientY) {
+      if (!view.querySelectorAll) return null;
+      let best = null;
+      let bestDistance = Infinity;
+      view.querySelectorAll('.bframe[data-block-line]').forEach((frame) => {
+        const line = Number(frame.getAttribute('data-block-line'));
+        const diagram = q.diagramsOf(ast).find((item) => item.line === line);
+        if (!diagram) return;
+        const box = frame.getBoundingClientRect();
+        const dx = Math.max(box.left - clientX, 0, clientX - box.right);
+        const dy = Math.max(box.top - clientY, 0, clientY - box.bottom);
+        const distance = Math.hypot(dx, dy);
+        if (distance < bestDistance) {
+          best = diagram;
+          bestDistance = distance;
+        }
+      });
+      return bestDistance <= VICINITY ? best : null;
+    }
+    if (view && typeof view.addEventListener === 'function')
+    view.addEventListener(
+      'contextmenu',
+      (event) => {
+        if (ed.mode.get() !== 'fbd') return;
+        const x = event.clientX;
+        const y = event.clientY;
+        // Runs before the context menu opens (its timer is scheduled after this one).
+        setTimeout(() => {
+          const ast = ed.tryParse();
+          const diagram = ast && diagramAtPoint(ast, x, y);
+          if (!diagram) return;
+          const inside = (item) => item.line === sel.line || item.body.some((statement) => statement.line === sel.line);
+          if (sel.line && inside(diagram)) return;
+          activeDiagramName = diagram.name;
+          ed.selection.pick(diagram.line);
+        }, 0);
+      },
+      true,
+    );
+
+    // Free-layout canvas interactions: drag blocks, adjust wire segments and add/reset bends.
     let pointerAction = null;
       if (view && typeof view.addEventListener === 'function') {
   
@@ -1252,6 +1418,285 @@
         }
       }
   
+      /**
+       * A block may travel between the VAR_INPUT column (data-min-x) and the VAR_OUTPUT
+       * column (data-max-x). Both limits are solid: the block stops at the edge instead
+       * of passing through. A missing attribute means that side is unbounded.
+       */
+      function clampBlockX(group, wanted) {
+        const read = (name) => {
+          const raw = group.getAttribute(name);
+          if (raw === null || raw === undefined || raw === '') return null;
+          const value = Number(raw);
+          return Number.isFinite(value) ? value : null;
+        };
+        const min = read('data-min-x') || 0;
+        const max = read('data-max-x');
+        let next = Math.max(min, wanted);
+        if (max !== null) next = Math.min(Math.max(min, max), next);
+        return next;
+      }
+
+      /** Wires that end in the VAR_OUTPUT column are re-routed on drop, so fade them while it moves. */
+      function setOutputWiresDimmed(dimmed) {
+        if (typeof view.querySelectorAll !== 'function') return;
+        Array.from(view.querySelectorAll('.fbd-wire[data-wire*="->@output."]')).forEach((wire) => {
+          if (wire.classList) wire.classList[dimmed ? 'add' : 'remove']('fbd-wire-dim');
+        });
+      }
+
+      function clearColumnDragPreview(action) {
+        if (!action || !action.group) return;
+        action.group.removeAttribute('transform');
+        if (action.svgEl && action.svgWidth)
+          action.svgEl.setAttribute('width', String(action.svgWidth));
+        if (action.group.classList) {
+          action.group.classList.remove('fbd-column-dragging');
+          action.group.classList.remove('fbd-column-blocked');
+        }
+        setOutputWiresDimmed(false);
+      }
+
+      /** Grow the SVG canvas while the output column is dragged past its old right edge. */
+      function growColumnDragCanvas(action, nextX) {
+        const svg = action.svgEl;
+        if (!svg || !action.svgWidth) return;
+        const needed = Math.ceil(nextX + (action.columnWidth || 146) + 30);
+        const width = Math.max(action.svgWidth, needed);
+        if (svg.getAttribute('width') !== String(width)) svg.setAttribute('width', String(width));
+      }
+
+      /** Move the VAR_OUTPUT column to `nextX` (diagram coordinates) and keep keyboard focus on its handle. */
+      function setOutputColumnX(diagramName, nextX) {
+        const meta = layoutDocument.diagrams[diagramName];
+        if (!meta || meta.layout !== 'free' || !Number.isFinite(nextX)) return false;
+        if (meta.outputColumnX === nextX) return false;
+        meta.outputColumnX = nextX;
+        activeDiagramName = diagramName;
+        notifyLayoutChange();
+        return true;
+      }
+
+      // Cross-drag in locked FBD mode: drag a block onto another DIAGRAM and the call moves
+      // to the end of that diagram. Free mode keeps its in-diagram positional drag.
+      let diagramMove = null;
+      let swallowDiagramMoveClick = false;
+      const diagramMoveDoc = view.ownerDocument;
+
+      function diagramMoveTargets(ast, sourceDiagram) {
+        return q
+          .diagramsOf(ast)
+          .filter((diagram) => diagram.name !== sourceDiagram)
+          .map((diagram) => {
+            const el = view.querySelector(`rect.bframe[data-block-line="${diagram.line}"]`);
+            return el
+              ? { el, name: diagram.name, rect: el.getBoundingClientRect() }
+              : null;
+          })
+          .filter(Boolean);
+      }
+
+      function clearDiagramMoveTargets() {
+        view.querySelectorAll('.fbd-diagram-drop-target').forEach((el) => {
+          el.classList.remove('fbd-diagram-drop-target');
+        });
+      }
+
+      function resetDiagramMove(d) {
+        if (!d) return;
+        d.sourceEl.classList.remove('fbd-block-diagram-dragging', 'fbd-block-diagram-flip');
+        d.sourceEl.style.transform = '';
+        d.sourceEl.style.pointerEvents = '';
+        clearDiagramMoveTargets();
+      }
+
+      function startDiagramMove(event, sourceEl) {
+        const line = Number(sourceEl.getAttribute('data-line'));
+        const diagram = sourceEl.getAttribute('data-diagram');
+        const ast = ed.tryParse();
+        if (!line || !ast) return false;
+        const targets = diagramMoveTargets(ast, diagram);
+        if (!targets.length) return false;
+        const rect = sourceEl.getBoundingClientRect();
+        const viewRect = view.getBoundingClientRect();
+        event.preventDefault();
+        diagramMove = {
+          sourceEl,
+          sourceLine: line,
+          sourceDiagram: diagram,
+          startX: event.clientX,
+          startY: event.clientY,
+          active: false,
+          target: null,
+          rect,
+          targets,
+          minDx: viewRect.left - rect.left + 6,
+          maxDx: viewRect.right - rect.right - 6,
+          minDy: viewRect.top - rect.top + 6,
+          maxDy: viewRect.bottom - rect.bottom - 6,
+        };
+        if (diagramMove.maxDx < diagramMove.minDx) diagramMove.minDx = diagramMove.maxDx = 0;
+        if (diagramMove.maxDy < diagramMove.minDy) diagramMove.minDy = diagramMove.maxDy = 0;
+        diagramMoveDoc.addEventListener('pointermove', onDiagramMove);
+        diagramMoveDoc.addEventListener('pointerup', onDiagramMoveUp);
+        diagramMoveDoc.addEventListener('pointercancel', onDiagramMoveCancel);
+        if (event.pointerId !== undefined && sourceEl.setPointerCapture) {
+          try {
+            sourceEl.setPointerCapture(event.pointerId);
+          } catch (e) {
+            // Pointer capture is an optimization; document listeners still handle the drag.
+          }
+        }
+        return true;
+      }
+
+      /**
+       * The diagram frame under the pointer. Read the frames' live rectangles rather than the
+       * ones captured at drag start: scrolling the pane during a drag must not leave the drop
+       * target at a stale place.
+       */
+      function diagramTargetAt(event) {
+        const d = diagramMove;
+        if (!d) return null;
+        for (const candidate of d.targets) {
+          const r = candidate.el.getBoundingClientRect();
+          candidate.rect = r;
+          if (
+            event.clientX >= r.left &&
+            event.clientX <= r.right &&
+            event.clientY >= r.top &&
+            event.clientY <= r.bottom
+          )
+            return candidate;
+        }
+        return null;
+      }
+
+      function setDiagramTarget(target) {
+        const d = diagramMove;
+        if (!d || target === d.target) return;
+        clearDiagramMoveTargets();
+        d.target = target;
+        if (target) target.el.classList.add('fbd-diagram-drop-target');
+      }
+
+      function onDiagramMove(event) {
+        const d = diagramMove;
+        if (!d) return;
+        const dx = Math.max(d.minDx, Math.min(d.maxDx, event.clientX - d.startX));
+        const dy = Math.max(d.minDy, Math.min(d.maxDy, event.clientY - d.startY));
+        if (!d.active) {
+          if (Math.hypot(dx, dy) < 6) return;
+          d.active = true;
+          event.preventDefault();
+          d.sourceEl.classList.add('fbd-block-diagram-dragging');
+          d.sourceEl.style.pointerEvents = 'none';
+        }
+        event.preventDefault();
+        d.sourceEl.style.transform = `translate(${dx}px, ${dy}px)`;
+        setDiagramTarget(diagramTargetAt(event));
+      }
+
+      function finishDiagramMove(commit) {
+        const d = diagramMove;
+        diagramMove = null;
+        if (!d) return;
+        diagramMoveDoc.removeEventListener('pointermove', onDiagramMove);
+        diagramMoveDoc.removeEventListener('pointerup', onDiagramMoveUp);
+        diagramMoveDoc.removeEventListener('pointercancel', onDiagramMoveCancel);
+        if (!d.active) {
+          resetDiagramMove(d);
+          return;
+        }
+        swallowDiagramMoveClick = true;
+        setTimeout(() => (swallowDiagramMoveClick = false), 350);
+        if (commit && d.target) {
+          const oldRect = d.sourceEl.getBoundingClientRect();
+          const targetName = d.target.name;
+          const changed = ed.rewrite((ast) => {
+            if (!edit.moveFbdBlockToDiagram(ast, d.sourceLine, targetName)) return false;
+            try {
+              IL.parse(IL.print(ast));
+            } catch (e) {
+              ed.note('That move would make the diagram invalid');
+              return false;
+            }
+            return true;
+          });
+          if (changed) {
+            const el = view.querySelector(`g.fbd-block[data-line="${d.sourceLine}"]`);
+            const now = el && el.getBoundingClientRect();
+            if (!el || !now) return;
+            const fdx = oldRect.left - now.left;
+            const fdy = oldRect.top - now.top;
+            if (Math.abs(fdx) >= 0.5 || Math.abs(fdy) >= 0.5) {
+              el.classList.add('fbd-block-diagram-flip');
+              el.style.transform = `translate(${fdx}px, ${fdy}px)`;
+              el.getBoundingClientRect();
+              const win = diagramMoveDoc.defaultView;
+              const nextFrame =
+                win && win.requestAnimationFrame
+                  ? win.requestAnimationFrame.bind(win)
+                  : (fn) => setTimeout(fn, 16);
+              nextFrame(() => {
+                el.style.transform = '';
+              });
+              setTimeout(() => {
+                el.classList.remove('fbd-block-diagram-flip');
+                el.style.transform = '';
+              }, 300);
+            }
+            return;
+          }
+          resetDiagramMove(d);
+          return;
+        }
+        d.sourceEl.classList.remove('fbd-block-diagram-dragging');
+        d.sourceEl.classList.add('fbd-block-diagram-shifting');
+        d.sourceEl.style.transform = '';
+        setTimeout(() => resetDiagramMove(d), 110);
+      }
+
+      function onDiagramMoveUp(event) {
+        // A quick drag can end without a final pointermove over the target. Resolve the frame
+        // from the release point as well, so the drop is not lost.
+        if (diagramMove && diagramMove.active && event)
+          setDiagramTarget(diagramTargetAt(event));
+        finishDiagramMove(true);
+      }
+      function onDiagramMoveCancel() {
+        finishDiagramMove(false);
+      }
+
+      view.addEventListener(
+        'click',
+        (event) => {
+          if (!swallowDiagramMoveClick) return;
+          swallowDiagramMoveClick = false;
+          event.preventDefault();
+          event.stopPropagation();
+        },
+        true,
+      );
+
+      // Take the cross-diagram block drag in the capture phase, before the free-layout
+      // handlers decide what a press means. This keeps the gesture working even when another
+      // handler has already claimed the event for a different FBD interaction.
+      view.addEventListener(
+        'pointerdown',
+        (event) => {
+          if (!ed.crossDragEnabled || event.button !== 0 || event.shiftKey) return;
+          const block = event.target.closest && event.target.closest('g.fbd-block');
+          if (!block || event.target.classList.contains('pin')) return;
+          if (event.target.closest('g[data-in-pin], g[data-out-target]')) return;
+          const name = block.getAttribute('data-diagram');
+          const meta = diagramMeta(name);
+          if (!meta || meta.layout === 'free') return;
+          if (startDiagramMove(event, block)) event.stopPropagation();
+        },
+        true,
+      );
+
       view.addEventListener('pointerdown', (event) => {
         const handle = event.target.closest && event.target.closest('.fbd-route-handle');
         if (handle) {
@@ -1285,6 +1730,43 @@
             originY: Number(handleGroup.getAttribute('data-origin-y')) || 0,
           };
           handle.setPointerCapture && handle.setPointerCapture(event.pointerId);
+          event.preventDefault();
+          return;
+        }
+
+        const columnHandle = event.target.closest && event.target.closest('.fbd-variable-column-handle');
+        if (columnHandle) {
+          const diagramName = columnHandle.getAttribute('data-diagram');
+          const meta = layoutDocument.diagrams[diagramName];
+          if (!meta || meta.layout !== 'free') return;
+          const column = columnHandle.closest('.fbd-variable-column');
+          if (!column) return;
+          const startX = Number(columnHandle.getAttribute('data-column-x'));
+          if (!Number.isFinite(startX)) return;
+          const minAttr = Number(columnHandle.getAttribute('data-min-x'));
+          const maxAttr = Number(columnHandle.getAttribute('data-max-x'));
+          activeDiagramName = diagramName;
+          const svgEl = column.ownerSVGElement || columnHandle.ownerSVGElement || null;
+          const svgWidth =
+            svgEl && typeof svgEl.getAttribute === 'function'
+              ? Number(svgEl.getAttribute('width')) || 0
+              : 0;
+          pointerAction = {
+            kind: 'column',
+            group: column,
+            handle: columnHandle,
+            start: svgPoint(event),
+            x: startX,
+            nextX: startX,
+            minX: Number.isFinite(minAttr) ? minAttr : 0,
+            maxX: Number.isFinite(maxAttr) ? maxAttr : Infinity,
+            svgEl,
+            svgWidth,
+            columnWidth: Number(column.getAttribute('data-column-width')) || 146,
+            diagram: diagramName,
+          };
+          columnHandle.setPointerCapture && columnHandle.setPointerCapture(event.pointerId);
+          // Dragging must not start a text selection or scroll the canvas on touch.
           event.preventDefault();
           return;
         }
@@ -1327,8 +1809,18 @@
         const blockGroup = event.target.closest && event.target.closest('g.fbd-block');
         if (!blockGroup || event.target.classList.contains('pin')) return;
         const diagramName = blockGroup.getAttribute('data-diagram');
-        const meta = layoutDocument.diagrams[diagramName];
-        if (!meta || meta.layout !== 'free') return;
+        const meta = diagramMeta(diagramName);
+        if (!meta) return;
+        if (meta.layout !== 'free') {
+          // Locked diagrams only accept this drag as a cross-diagram move, never free positioning.
+          if (
+            ed.crossDragEnabled &&
+            !event.shiftKey &&
+            !(event.target.closest && event.target.closest('g[data-in-pin], g[data-out-target]'))
+          )
+            startDiagramMove(event, blockGroup);
+          return;
+        }
         activeDiagramName = diagramName;
         const point = svgPoint(event);
         // A pin's own variable / constant (input side) and the variable an output pin feeds are
@@ -1367,9 +1859,21 @@
             if (pointerAction.group.setPointerCapture && pointerAction.pointerId !== undefined)
               pointerAction.group.setPointerCapture(pointerAction.pointerId);
           }
-          const minX = Number(pointerAction.group.getAttribute('data-min-x')) || 0;
-          const nextX = Math.max(minX, pointerAction.x + dx);
+          const nextX = clampBlockX(pointerAction.group, pointerAction.x + dx);
           pointerAction.group.setAttribute('transform', `translate(${nextX - pointerAction.x} ${dy})`);
+        } else if (pointerAction.kind === 'column') {
+          const action = pointerAction;
+          const nextX = Math.round(Math.min(action.maxX, Math.max(action.minX, action.x + dx)));
+          action.nextX = nextX;
+          action.group.setAttribute('transform', `translate(${nextX - action.x} 0)`);
+          growColumnDragCanvas(action, nextX);
+          const blocked = nextX !== Math.round(action.x + dx);
+          if (action.group.classList) {
+            action.group.classList.add('fbd-column-dragging');
+            // Accent while free, warning tone while a block is "body blocking" the column.
+            action.group.classList[blocked ? 'add' : 'remove']('fbd-column-blocked');
+          }
+          setOutputWiresDimmed(true);
         } else if (pointerAction.kind === 'wire') {
           const { index, axis, group, handleGroup } = pointerAction;
           const delta = axis === 'x' ? dx : dy;
@@ -1405,6 +1909,13 @@
         ) updateVariableDragPreview(action, svgPoint(event), event);
         pointerAction = null;
         const meta = layoutDocument.diagrams[action.diagram];
+        if (action.kind === 'column') {
+          clearColumnDragPreview(action);
+          if (event && event.type === 'pointercancel') return;
+          if (!meta || action.nextX === action.x) return;
+          setOutputColumnX(action.diagram, action.nextX);
+          return;
+        }
         if (action.kind === 'variable') {
           clearVariableDragPreview(action);
           if (event && event.type === 'pointercancel') return;
@@ -1429,7 +1940,7 @@
           const point = transform.match(/translate\(([-\d.]+)\s+([-\d.]+)\)/);
           const dx = point ? Number(point[1]) : 0;
           const dy = point ? Number(point[2]) : 0;
-          const nextX = Math.max(0, action.x + dx);
+          const nextX = Math.max(0, clampBlockX(action.group, action.x + dx));
           const nextY = action.y + dy;
           action.group.removeAttribute('transform');
 
@@ -1515,10 +2026,37 @@
         if (!add) return;
         event.preventDefault();
         event.stopPropagation();
-        addVariableFromColumn(add.getAttribute('data-direction'), add.getAttribute('data-diagram'));
+        addVariableFromColumn(add.getAttribute('data-direction'), add.getAttribute('data-diagram'), add);
       });
 
       view.addEventListener('keydown', (event) => {
+        const columnHandle = event.target.closest && event.target.closest('.fbd-variable-column-handle');
+        if (columnHandle && (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Home' || event.key === 'End')) {
+          event.preventDefault();
+          const diagramName = columnHandle.getAttribute('data-diagram');
+          const current = Number(columnHandle.getAttribute('data-column-x'));
+          const min = Number(columnHandle.getAttribute('data-min-x'));
+          const max = Number(columnHandle.getAttribute('data-max-x'));
+          if (!Number.isFinite(current)) return;
+          const step = event.shiftKey ? 40 : 10;
+          let wanted = current;
+          if (event.key === 'ArrowLeft') wanted = current - step;
+          else if (event.key === 'ArrowRight') wanted = current + step;
+          else if (event.key === 'Home') wanted = min;
+          else wanted = Math.min(max, current + 400);
+          if (Number.isFinite(min)) wanted = Math.max(min, wanted);
+          if (Number.isFinite(max)) wanted = Math.min(max, wanted);
+          if (!setOutputColumnX(diagramName, Math.round(wanted))) return;
+          // The redraw replaced the handle; put focus back so the key can repeat.
+          const again = typeof view.querySelectorAll === 'function'
+            ? Array.from(view.querySelectorAll('.fbd-variable-column-handle')).find(
+                (candidate) => candidate.getAttribute('data-diagram') === diagramName)
+            : null;
+          if (again && typeof again.focus === 'function') {
+            try { again.focus({ preventScroll: true }); } catch (error) { again.focus(); }
+          }
+          return;
+        }
         const move = event.target.closest && event.target.closest('.fbd-variable-move');
         if (move && (event.key === 'Enter' || event.key === ' ')) {
           event.preventDefault();
@@ -1559,10 +2097,10 @@
     return {
       markPin, clickPin, selectNetwork, showScope, clearNetwork, clearSelection, syncTypes, pinType, pinValueError, pinConnectionError, ladderMainInput,
       clickVariable, consumeVariablePin, setLayoutDocument, getLayoutDocument, getLayoutHistorySnapshot,
-      restoreLayoutHistorySnapshot, syncLayoutDocument, toggleLayout, updateLayoutButton,
+      restoreLayoutHistorySnapshot, syncLayoutDocument, toggleLayout, toggleLayoutAll, updateLayoutButton,
       renameLayoutBlock, selectWire, resetSelectedRoute, autoArrangeFreeLayout, get pendingVariable() { return pendingVariable; },
     };
   }
 
-  return { install, BLOCK_GROUPS, isTyped, blockType, pinType, pinValueError, pinConnectionError, ladderMainInput };
+  return { install, BLOCK_GROUPS, isTyped, blockType, pinType, pinValueError, pinConnectionError, ladderMainInput, addDiagram };
 });

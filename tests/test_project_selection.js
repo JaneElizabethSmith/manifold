@@ -123,4 +123,14 @@ assert.strictEqual(api.selection(), null, 'Escape clears the project element sel
 assert.ok(!wrapper.classList.contains('resource-selected'), 'Escape removes the resource frame outline');
 assert.strictEqual(els.del.disabled, true, 'Escape disables Delete, as nothing is selected');
 
+// The green target pill ("... ON cpu") belongs to the resource handle, so clicking it selects
+// the resource and a double-click edits the target through the same field as the toolbar.
+const PF = require('../js/project-file.js');
+const R = require('../js/render/project.js');
+const rendered = R.renderProject(PF.parse(sourceText), {}).svg;
+const resourceGroup = /<g class="pj pj-resource-title" data-pid="res\|r1"[^>]*>([\s\S]*?)<\/g>/.exec(rendered);
+assert.ok(resourceGroup, 'the resource has a selectable title handle');
+assert.match(resourceGroup[1], /pj-target-badge/, 'the green target pill is part of the resource handle');
+assert.match(resourceGroup[1], /data-pj-field="value"/, 'the target is an editable project field');
+
 console.log('IEC 61131 project selection routes resource-handle and task clicks independently, with source highlighting.');

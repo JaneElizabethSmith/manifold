@@ -8,19 +8,24 @@
   </head>
   <body>
     <header>
-      <img class="brand-mark" src="assets/manifold-mark.png" alt="" aria-hidden="true" />
-      <h1>Manifold</h1>
-      <select id="mode" aria-label="Editor mode"></select>
-      <div id="status"></div>
-      <button id="saveFile" type="button" disabled title="Save the active file (Ctrl+S)">Save</button>
-      <button id="del" data-modes="ld fbd sfc hd proj" disabled title="Remove the selected element or parallel branch path">
-        Delete selected
-      </button>
-      <button id="undo" disabled title="Undo the last change">Undo</button>
-      <button id="redo" disabled>Redo</button>
-      <button id="fmt" data-modes="ld fbd sfc hd proj decl" title="Rewrite the text in canonical form">
-        Format
-      </button>
+      <div class="header-left">
+        <img class="brand-mark" src="assets/manifold-mark.png" alt="Manifold" title="Manifold" />
+      </div>
+      <div class="header-center">
+        <select id="mode" aria-label="Editor mode"></select>
+        <div id="status"></div>
+      </div>
+      <div class="header-right">
+        <button id="saveFile" type="button" disabled title="Save the active file (Ctrl+S)">Save</button>
+        <button id="del" data-modes="ld fbd sfc hd proj" disabled title="Remove the selected element or parallel branch path">
+          Delete selected
+        </button>
+        <button id="undo" disabled title="Undo the last change">Undo</button>
+        <button id="redo" disabled>Redo</button>
+        <button id="fmt" data-modes="ld fbd sfc hd proj decl" title="Rewrite the text in canonical form">
+          Format
+        </button>
+      </div>
     </header>
     <div id="bar">
       <div class="grp" data-modes="decl">
@@ -123,7 +128,7 @@
         </button>
         <button data-k="TON">Timer</button>
         <select id="lop" aria-label="Function block instruction"></select>
-        <button data-k="INS" title="Add the chosen counter, timer, trigger or bistable to the rung">
+        <button data-k="INS" title="Add the chosen gate, counter, timer, trigger or bistable to the rung">
           Add block
         </button>
         <select id="ldFbType" aria-label="User-defined function-block type" title="Function-block type declared in this program" disabled>
@@ -176,7 +181,7 @@
         </section>
         <section class="tool-cluster" aria-label="Ladder rungs">
           <span class="tool-cluster-title">Rungs</span>
-        <button data-k="RUNG">New rung</button>
+        <button data-k="RUNG">Rung</button>
         <button id="rup" disabled title="Rungs run from top to bottom">Rung up</button>
         <button id="rdown" disabled>Rung down</button>
         </section>
@@ -301,6 +306,7 @@
           <select id="bt" aria-label="Function or block"></select>
           <select id="bty" aria-label="Data type of the function" title="Data type"></select>
           <button id="fbadd">Add block</button>
+          <button id="fbdAddDiagram" title="Create a new function-block diagram">Diagram</button>
           <button id="fbdLayoutMode" title="Unlock the selected FBD diagram for free placement">Unlock layout</button>
           <button id="fbdAutoArrange" disabled title="Unlock this diagram to use Auto-arrange">Auto-arrange</button>
         </section>
@@ -570,6 +576,7 @@
     <script defer src="js/render/holon.js"></script>
     <script defer src="js/render/program.js"></script>
     <script defer src="js/editor/modes.js"></script>
+    <script defer src="js/editor/mode-picker.js"></script>
     <script defer src="js/editor/validation.js"></script>
     <script defer src="js/validation/writers.js"></script>
     <script defer src="js/validation/holon.js"></script>
@@ -584,6 +591,7 @@
     <script defer src="js/editor/commands/delete.js"></script>
     <script defer src="js/editor/commands/rename.js"></script>
     <script defer src="js/editor/commands/move.js"></script>
+    <script defer src="js/editor/dialog.js"></script>
     <script defer src="js/editor/commands/ladder.js"></script>
     <script defer src="js/editor/commands/fbd.js"></script>
     <script defer src="js/editor/hd-edit.js"></script>
@@ -598,7 +606,7 @@
     <script defer src="js/editor/splitter.js"></script>
     <script defer src="js/editor/pane-layout.js"></script>
     <script defer src="js/editor/editor.js"></script>
-    <script defer src="js/editor/floating-toolbar.js"></script>
+    <script defer src="js/editor/floating-toolbar.js?v=20261213"></script>
     <script defer src="js/editor/reorder.js"></script>
     <script defer src="js/editor/nodes.js"></script>
     <script defer src="js/editor/connect.js"></script>

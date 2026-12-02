@@ -4,14 +4,14 @@
  *   - Declaration File type cards: drag the card header
  *   - project file elements (tasks, programs, resources, devices, applications, maps): drag the
  *     name handle onto a sibling; it is the same as pressing Move earlier / Move later
- * A drop indicator follows the pointer. The change is written through the text like every edit.
+ * The change is written through the text like every edit.
  */
 (function (root) {
   'use strict';
 
   const DRAG_DISTANCE = 6;
   const FIELD = 'input, select, textarea, button, .diagram-comment';
-  const DECORATION = '.ft-lockicon, .ft-jumpicon, .reorder-ghost, .reorder-line';
+  const DECORATION = '.ft-lockicon, .ft-jumpicon, .reorder-ghost';
   const PROJECT_ORDERED = ['res', 'task', 'prog', 'dev', 'dres', 'app', 'map'];
 
   /** Index at which to insert a dragged element, given where the pointer is among the frames. */
@@ -135,14 +135,8 @@
 
   function install(doc, ed) {
     const view = ed.els.view;
-    const pane = doc.getElementById('viewpane');
     const mode = () => ed.mode.get();
     let drag = null;
-
-    const indicator = doc.createElement('div');
-    indicator.className = 'reorder-line';
-    indicator.hidden = true;
-    pane.appendChild(indicator);
 
     function handleAt(target) {
       if (!target || !target.closest || target.closest(FIELD)) return null;
@@ -264,15 +258,6 @@
       doc.body.classList.remove('reordering');
     }
 
-    function placeLine(x, y, w, h) {
-      const rect = pane.getBoundingClientRect();
-      indicator.hidden = false;
-      indicator.style.left = x - rect.left + 'px';
-      indicator.style.top = y - rect.top + 'px';
-      indicator.style.width = w + 'px';
-      indicator.style.height = h + 'px';
-    }
-
     /** The frame the pointer is over, by bounding box (innermost first). */
     function frameAt(ev) {
       const frames = Array.from(view.querySelectorAll('.pj-app-wrap, .pj-device-resource-wrap, .pj-device-wrap'));
@@ -349,7 +334,6 @@
     }
 
     function clearMarks() {
-      indicator.hidden = true;
       if (drag.ghost && drag.ghost.parentNode) drag.ghost.parentNode.removeChild(drag.ghost);
       view.querySelectorAll('.reorder-dim').forEach((n) => n.classList.remove('reorder-dim'));
       view.querySelectorAll('.reorder-source, .reorder-target').forEach((n) => n.classList.remove('reorder-source', 'reorder-target'));
@@ -454,7 +438,6 @@
             b.group.style.transform = sh.dy ? `translateY(${sh.dy}px)` : '';
           }
         });
-        indicator.hidden = true;
       } else if (h.kind === 'card') {
         const from = drag.from;
         const target = nearestCenter(drag.rects, ev.clientX, ev.clientY);
@@ -470,7 +453,6 @@
             c.style.transform = s.dx || s.dy ? `translate(${s.dx}px, ${s.dy}px)` : '';
           }
         });
-        indicator.hidden = true;
       } else {
         const g = projectTarget(ev);
         if (g) {
@@ -509,8 +491,6 @@
       ed.programmaticWrite = true;
       ed.update();
     }
-
-    const els_view = () => view;
 
     function commitProject() {
       const { g } = drag.drop;

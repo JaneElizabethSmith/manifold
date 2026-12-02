@@ -20,6 +20,7 @@
   // Blocks that keep state between scans. A wire out of one of them reads the
   // previous scan, so that wire is the one to break a feedback loop.
   const STATEFUL = {
+    // The delay_* example type is user-defined; keep its previous-scan wire semantics.
     delay: 1,
     ton: 1,
     tof: 1,
@@ -64,6 +65,14 @@
   const FREE_ROUTE_INPUT_LABEL_CLEARANCE_Y = 7;
   const FREE_ROUTE_TURN_COST = 28;
   const FREE_BACK_ROUTE_GAP = 28;
+  // The VAR_OUTPUT column is a solid body, like the VAR_INPUT column: a block can
+  // never be dragged through it. This is the smallest clear gap between a block's
+  // right edge and the column, enough for the output wire's port lead and its
+  // routing clearance. The default gap is only used to seed a new diagram.
+  const FREE_OUTPUT_COLUMN_MIN_GAP =
+    FREE_ROUTE_BLOCK_CLEARANCE + FREE_ROUTE_PORT_LEAD + FREE_ROUTE_COLUMN_CLEARANCE + 12;
+  const FREE_OUTPUT_COLUMN_DEFAULT_GAP = 90;
+  const FREE_OUTPUT_COLUMN_MAX_X = 20000;
 
   // ---------- building the graph ----------
 
@@ -315,7 +324,9 @@
         y: Math.max(0, Math.round(item.y + FREE_BLOCK_OFFSET_Y)),
       };
     });
-    return { positions, layers: layers.map((layer) => layer.map((item) => item.n)), height: H };
+    // `right` lets the caller keep the VAR_OUTPUT column clear of the arranged blocks.
+    const right = Math.max(0, ...blocks.map((item) => positions[item.n].x + item.w));
+    return { positions, layers: layers.map((layer) => layer.map((item) => item.n)), height: H, right, outputColumnGap: FREE_OUTPUT_COLUMN_DEFAULT_GAP };
   }
 
   // ---------- drawing ----------
@@ -482,7 +493,7 @@
       const bx = x + b.x;
       const by = y + b.y;
       boxes +=
-        `<g class="fbd-node" data-line="${b.node.line}">` +
+        `<g class="fbd-block fbd-node" data-line="${b.node.line}" data-fbd-block="${esc(b.n)}" data-diagram="${esc(ctx.diagramName)}">` +
         hit(bx - 6, by - 6, b.w + 12, b.h + 12) +
         drawBlock(b, bx, by, { literal: (p, v) => !sourceOf(v) });
       boxes += '</g>';
@@ -538,9 +549,27 @@
     } = ctx;
     const column = (direction, slots, variables, x0) => {
       const name = direction;
-      let out = `<g class="fbd-variable-column" data-column="${name}" data-row-step="${VARIABLE_ROW_H}">` +
+      const title = txt(x + x0 + VARIABLE_BAR_W / 2, y + barY + 18, name === 'input' ? 'VAR_INPUT' : 'VAR_OUTPUT', 'b');
+      // Only the VAR_OUTPUT column can be moved sideways. Its header is the grip:
+      // the bar stays clear of the "+" button, and the rows below keep their own
+      // vertical reorder drag.
+      const gripX = x + x0 + 12;
+      const gripY = y + barY + 11;
+      const header = name === 'output'
+        ? `<g class="fbd-variable-column-handle" data-direction="output" data-diagram="${esc(ctx.diagramName)}" ` +
+          `data-column-x="${x0}" data-min-x="${ctx.outputColumnMinX}" data-max-x="${ctx.outputColumnMaxX}" ` +
+          `tabindex="0" role="slider" aria-orientation="horizontal" aria-label="Move VAR_OUTPUT column horizontally" ` +
+          `aria-valuemin="${ctx.outputColumnMinX}" aria-valuemax="${ctx.outputColumnMaxX}" aria-valuenow="${x0}">` +
+          `<title>Drag to move the VAR_OUTPUT column (arrow keys also work)</title>` +
+          rect('fbd-variable-column-handle-bg', x + x0 + 1, y + barY + 1, VARIABLE_BAR_W - 37, 32, 3) +
+          [0, 5].map((dx) => [0, 6, 12].map((dy) =>
+            `<circle class="fbd-variable-grip-dot" cx="${gripX + dx}" cy="${gripY + dy}" r="1.3"/>`).join('')).join('') +
+          title +
+          '</g>'
+        : title;
+      let out = `<g class="fbd-variable-column" data-column="${name}" data-row-step="${VARIABLE_ROW_H}" data-column-width="${VARIABLE_BAR_W}">` +
         rect('fbd-variable-column-bg', x + x0, y + barY, VARIABLE_BAR_W, barH, 4) +
-        txt(x + x0 + VARIABLE_BAR_W / 2, y + barY + 18, name === 'input' ? 'VAR_INPUT' : 'VAR_OUTPUT', 'b') +
+        header +
         `<g class="fbd-variable-add" data-direction="${name}" data-diagram="${esc(ctx.diagramName)}" role="button" tabindex="0" aria-label="Add ${name === 'input' ? 'input' : 'output'} variable">` +
         rect('fbd-variable-add-bg', x + x0 + VARIABLE_BAR_W - 29, y + barY + 5, 22, 22, 4) +
         txt(x + x0 + VARIABLE_BAR_W - 18, y + barY + 21, '+', 'b') +
@@ -1183,7 +1212,7 @@
     ctx.blocks.forEach((b) => {
       const bx = x + b.x;
       const by = y + b.y;
-      out += `<g class="fbd-block fbd-node" data-line="${b.node.line}" data-fbd-block="${esc(b.n)}" data-diagram="${esc(ctx.diagramName)}" data-x="${b.x}" data-y="${b.y}" data-min-x="${FREE_BLOCK_MIN_X}">` +
+      out += `<g class="fbd-block fbd-node" data-line="${b.node.line}" data-fbd-block="${esc(b.n)}" data-diagram="${esc(ctx.diagramName)}" data-x="${b.x}" data-y="${b.y}" data-min-x="${FREE_BLOCK_MIN_X}" data-max-x="${Math.max(FREE_BLOCK_MIN_X, ctx.rightBarX - FREE_OUTPUT_COLUMN_MIN_GAP - b.w)}">` +
         hit(bx - 6, by - 6, b.w + 12, b.h + 12) +
         drawBlock(b, bx, by, {
           literal: (pin, value) => !ctx.sourceOf(value) && !inputNames.has(value),
@@ -1217,6 +1246,8 @@
     let right = lockedRight;
     let leftBarX = 0;
     let rightBarX = 0;
+    let outputColumnMinX = 0;
+    let outputColumnMaxX = 0;
     let inputVars = [];
     let outputVars = [];
     let inputSlots = [];
@@ -1231,9 +1262,11 @@
     if (free) {
       if (!meta.blocks) meta.blocks = {};
       if (!meta.wires) meta.wires = {};
+      const unplaced = [];
       blocks.forEach((b) => {
         if (!meta.blocks[b.n]) {
           meta.blocks[b.n] = { x: b.x + FREE_BLOCK_OFFSET_X, y: b.y + FREE_BLOCK_OFFSET_Y };
+          unplaced.push(b);
         }
         // Older sidecars may contain blocks placed over the fixed input column.
         // Normalize them into the actual canvas so wires never need to cross it.
@@ -1241,7 +1274,32 @@
         b.x = meta.blocks[b.n].x;
         b.y = meta.blocks[b.n].y;
       });
-      right = Math.max(0, ...blocks.map((b) => b.x + b.w));
+      const rightOf = (list) => Math.max(0, ...list.map((b) => b.x + b.w));
+
+      // The VAR_OUTPUT column is placed by hand only. Block placement never moves
+      // it, with two narrow exceptions: it is seeded once for a diagram that has
+      // none yet, and it makes room for a block that appears without a saved
+      // position (a freshly added block), since that block has nowhere else to go.
+      let columnX = Number.isFinite(meta.outputColumnX) ? meta.outputColumnX : null;
+      if (columnX === null) columnX = rightOf(blocks) + FREE_OUTPUT_COLUMN_DEFAULT_GAP;
+      else if (unplaced.length && rightOf(unplaced) + FREE_OUTPUT_COLUMN_MIN_GAP > columnX)
+        columnX = rightOf(unplaced) + FREE_OUTPUT_COLUMN_DEFAULT_GAP;
+      columnX = Math.max(columnX, FREE_BLOCK_MIN_X + FREE_OUTPUT_COLUMN_MIN_GAP);
+      // A block that sits beyond the column (hand-edited sidecar, or the column was
+      // dragged left in an older session) is moved back in front of it.
+      blocks.forEach((b) => {
+        const limit = columnX - FREE_OUTPUT_COLUMN_MIN_GAP - b.w;
+        if (b.x > limit) {
+          b.x = Math.max(FREE_BLOCK_MIN_X, limit);
+          meta.blocks[b.n].x = b.x;
+        }
+      });
+      // If even the leftmost legal placement cannot fit, the column yields.
+      columnX = Math.max(columnX, rightOf(blocks) + FREE_OUTPUT_COLUMN_MIN_GAP);
+      meta.outputColumnX = Math.round(columnX);
+      outputColumnMinX = Math.round(rightOf(blocks) + FREE_OUTPUT_COLUMN_MIN_GAP);
+      outputColumnMaxX = Math.max(outputColumnMinX, FREE_OUTPUT_COLUMN_MAX_X);
+      right = rightOf(blocks);
       H = Math.max(lockedH, ...blocks.map((b) => b.y + b.h), 0);
 
       const variables = options.variables || { input: [], output: [] };
@@ -1266,7 +1324,7 @@
       outputRows = variableRows(outputSlots, firstRowY);
       barH = Math.max(62, 42 + Math.max(inputSlots.length, outputSlots.length) * VARIABLE_ROW_H);
       H = Math.max(H, barY + barH + 8);
-      rightBarX = right + 90;
+      rightBarX = meta.outputColumnX;
       right = rightBarX + VARIABLE_BAR_W;
     }
 
@@ -1302,6 +1360,8 @@
       outputRows,
       leftBarX,
       rightBarX,
+      outputColumnMinX,
+      outputColumnMaxX,
       barY,
       barH,
     };

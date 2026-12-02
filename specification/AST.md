@@ -203,7 +203,10 @@ lays the spacing out itself: one blank line between declarations, the ECC and ea
 groups are, in order: events into the block, events out of it, algorithm-to-variable, and the remaining port wires;
 then, in a COMPOSITE, one pair of groups for every pair of block instances that are wired together (the pair's
 event wires, then its data wires, both directions together), the pairs in the order of their first CONNECT. That
-keeps all the wires of one plug/socket (adapter) connection side by side. An ECC `Step` reuses the SFC node, but a transition has exactly one target,
+keeps all the wires of one plug/socket (adapter) connection side by side. A connection added in the graphical editor (`hd-edit.js` `addConnection`) is placed by the same rule without sorting the
+rest of the text: an event wire goes after the event wires of its pair of instances, a data wire after the data wires of that pair, and a
+pair with no wires yet starts a new cluster after the last CONNECT, separated by a blank line. The text is therefore what the Format button
+would write for it. An ECC `Step` reuses the SFC node, but a transition has exactly one target,
 and `EccAction` replaces the SFC `Action` (there are no qualifiers). `Scope` and `JoinTransition` cannot occur
 in an ECC. `js/validation/holon.js` checks the semantic rules (event types, directions, names, the ECC);
 it takes an optional `resolve(typeName)` callback to look up the blocks of instances.

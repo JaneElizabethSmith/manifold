@@ -1,4 +1,4 @@
-COMPOSITE holon_block_composite
+COMPOSITE holon_composite
 	EVENT_INPUT
 		initialization_event : manage;
 	END_EVENT;
@@ -12,7 +12,7 @@ COMPOSITE holon_block_composite
 		run : bool;
 	END_VAR;
 	VAR
-		implementation : holon_block_basic;
+		implementation : holon_basic;
 	END_VAR;
 
 	CONNECT FROM self.initialization_event TO implementation.initialization_event;

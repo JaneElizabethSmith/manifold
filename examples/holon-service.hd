@@ -1,4 +1,4 @@
-SERVICE holon_block_service
+SERVICE holon_service
 	EVENT_INPUT
 		initialization_event : manage;
 		client_request_event : call;

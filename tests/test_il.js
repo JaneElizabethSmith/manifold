@@ -174,7 +174,17 @@ VAR
 END_VAR;
 `;
 
-canonical.diagram = `VAR_INPUT
+canonical.diagram = `FUNCTION_BLOCK error_real
+\tVAR_INPUT
+\t\tin1 : real;
+\t\tin2 : real;
+\tEND_VAR;
+\tVAR_OUTPUT
+\t\tout : real;
+\tEND_VAR;
+END_FUNCTION_BLOCK;
+
+VAR_INPUT
 \tsp : real;
 \tfb : real;
 END_VAR;
@@ -490,7 +500,7 @@ test('AST: address is kept on the declaration', () => {
   assert.strictEqual(IL.parse(canonical.addresses).items[2].vars[1].address, null);
 });
 test('AST: diagram with block calls and output wiring', () => {
-  const d = IL.stripLines(IL.parse(canonical.diagram)).items[3];
+  const d = IL.stripLines(IL.parse(canonical.diagram)).items.find((item) => item.type === 'Diagram');
   assert.strictEqual(d.type, 'Diagram');
   assert.strictEqual(d.name, 'temperature_controller');
   assert.deepStrictEqual(d.body[0], {
@@ -782,6 +792,16 @@ test('ladder: all timers, counters, triggers and bistables parse and round-trip'
   ]);
   assert.strictEqual(IL.print(ast), src);
 });
+test('ladder: SEL is a keyword-based select block and round-trips', () => {
+  const src = 'RUNG r\n\tSEL sel1(G := go, IN0 := a, IN1 := b);\nEND_RUNG;\n';
+  const body = IL.parse(src).items[0].body;
+  assert.strictEqual(body[0].type, 'Select');
+  assert.strictEqual(body[0].op, 'SEL');
+  assert.strictEqual(body[0].instance, 'sel1');
+  assert.deepStrictEqual(body[0].args.map((argument) => argument.name), ['G', 'IN0', 'IN1']);
+  assert.strictEqual(IL.print(IL.parse(src)), src);
+});
+
 test('ladder: new blocks keep their arguments', () => {
   const src = 'RUNG r\n\tCTUD c(CU := a, CD := b, R := z);\n\tSR l(S1 := x, R := y);\nEND_RUNG;\n';
   const body = IL.parse(src).items[0].body;

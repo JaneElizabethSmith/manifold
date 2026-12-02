@@ -30,6 +30,17 @@
         const ast = IL.parse(els.src.value);
         const line = sel.line;
 
+        // A selected rail of alternative transitions removes all the transitions it joins.
+        if (sel.rail && sel.rail.length) {
+          const removed = sel.rail.filter((n) => edit.removeSfcNode(ast, n));
+          if (removed.length) {
+            ed.write(ast);
+            sel.clear();
+          }
+          ed.update();
+          return;
+        }
+
         // A CHART, DIAGRAM or LOOP selected by its label goes with everything in it.
         const block = line ? q.blockAt(ast, line) : null;
         if (block) {
@@ -65,6 +76,27 @@
           sel.line = 0;
           sel.input = null;
           ed.update();
+          return;
+        }
+
+        if (
+          line &&
+          ed.floating &&
+          typeof ed.floating.chooseStepDelete === 'function' &&
+          q.sfcAt(ast, line) &&
+          q.sfcAt(ast, line).k === 'step' &&
+          ed.floating.chooseStepDelete(line, (choice) => {
+            const latest = IL.parse(els.src.value);
+            const ok =
+              choice === 'local'
+                ? edit.removeSfcStepLocally(latest, line)
+                : edit.removeSfcNode(latest, line);
+            if (!ok) return;
+            ed.write(latest);
+            sel.line = 0;
+            ed.update();
+          })
+        ) {
           return;
         }
 

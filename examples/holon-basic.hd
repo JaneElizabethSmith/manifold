@@ -1,4 +1,4 @@
-BASIC holon_block_basic
+BASIC holon_basic
 	EVENT_INPUT
 		initialization_event : manage;
 		client_request_event : call;

@@ -255,6 +255,18 @@
       if (text !== undefined) element.textContent = text;
       return element;
     };
+    // `BASIC name`, `FUNCTION_BLOCK name`, `PROGRAM`: the keyword in an inline code box, then the name.
+    const scopeName = (label) => {
+      const name = el('span', 'vt-scope-name');
+      const parts = /^([A-Z][A-Z_]*)(?: (.+))?$/.exec(label);
+      if (!parts) {
+        name.textContent = label;
+        return name;
+      }
+      name.appendChild(el('code', 'vt-keyword', parts[1]));
+      if (parts[2]) name.appendChild(el('span', 'vt-scope-id', ' ' + parts[2]));
+      return name;
+    };
     const src = ed.els.src;
     const table = el('table', 'vt-table event-table');
     const selectionToolbar = el('div', 'vt-selection-toolbar');
@@ -554,7 +566,7 @@
         const section = el('tr', 'vt-scope');
         const sectionCell = el('td');
         sectionCell.colSpan = 5;
-        sectionCell.appendChild(el('span', 'vt-scope-name', scope.label));
+        sectionCell.appendChild(scopeName(scope.label));
         ['input', 'output'].forEach((direction) => {
           const add = el('button', 'vt-add', direction === 'input' ? '+ Input event' : '+ Output event');
           add.type = 'button';

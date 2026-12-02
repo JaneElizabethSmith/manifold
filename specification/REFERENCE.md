@@ -233,6 +233,11 @@ alarm <| latch1.Q1
 
 ```il
 // IL
+FUNCTION_BLOCK delay_real
+    VAR_INPUT in : real; END_VAR;
+    VAR_OUTPUT out : real; END_VAR;
+END_FUNCTION_BLOCK;
+
 VAR sum1 : add_real; delay1 : delay_real; END_VAR;
 sum1( in1 := input, in2 := delay1.out );
 delay1( in := sum1.out );
@@ -264,15 +269,13 @@ controller1.gain <| 2.5
 |-----------|------------|----------|
 | Math | `add_T`, `sub_T`, `mul_T`, `div_T`, `mod_T`, `min_T`, `max_T` | in `in1`, `in2`; out `out` |
 | Math, one input | `neg_T`, `abs_T` | in `in`; out `out` |
-| Control | `error_T` | in `in1` (setpoint), `in2` (feedback); out `out = in1 - in2` |
-| Logic | `and`, `or`, `xor` | in `in1`, `in2`; out `out` |
-| Logic, one input | `not` | in `in`; out `out` |
-| Compare | `gt_T`, `ge_T`, `lt_T`, `le_T`, `eq_T`, `ne_T` | in `in1`, `in2`; out `out` (bool) |
+| Gates | `and`, `or`, `xor`, `nand`, `nor`, `xnor`, `imply`, `nimply` | in `in1`, `in2`; out `out` |
+| Gates, one input | `not` | in `in`; out `out` |
+| Logic | `gt_T`, `ge_T`, `lt_T`, `le_T`, `eq_T`, `ne_T` | in `in1`, `in2`; out `out` (bool) |
 | Select | `sel_T` | in `g`, `in0`, `in1`; out `out` (`g` true gives `in1`) |
 | Limit | `limit_T` | in `in`, `min`, `max`; out `out` |
 | Conversion | `int_to_real`, `real_to_int`, ... | in `in`; out `out` |
 | Edge | `r_trig`, `f_trig` | in `CLK`; out `Q` |
-| Delay | `delay_T` | in `in`; out `out` (last scan's input) |
 | Timers | `ton`, `tof`, `tp`, `rto` | in `IN`, `PT`; out `Q`, `ET` |
 | Retentive timers | `tonr`, `tofr`, `rtor` | in `IN`, `R`, `PT`; out `Q`, `ET` |
 | Count up | `ctu` | in `CU`, `R`, `PV`; out `Q`, `CV` |
@@ -281,13 +284,14 @@ controller1.gain <| 2.5
 | Bistable, set dominant | `sr` | in `S1`, `R`; out `Q1` |
 | Bistable, reset dominant | `rs` | in `S`, `R1`; out `Q1` |
 
+- `nand`, `nor` and `xnor` are `and`, `or` and `xor` with the output inverted. `imply` is `!in1 | in2` (false only when `in1` is true and `in2` is false); `nimply` is `in1 & !in2`.
 - Every block uses the IEC 61131-3 pin names, also the ones that come from Rockwell (`rto`, `rtor`). `Q` is done, `ET` the elapsed time (the accumulated time of a retentive timer), `CV` the current count; `PT` and `PV` are the preset time and the preset value.
 - `sr`: if `S1` and `R` are both true, `S1` wins. `rs`: if `S` and `R1` are both true, `R1` wins.
 - `tp` is a pulse timer, `tonr`/`tofr` are the retentive on/off-delay timers and `rtor` is the retentive timer with reset.
 - `rto` has no reset pin: like the Rockwell instruction it is cleared by `RES` (ladder). `rtor` is the same timer with the reset pin `R`. The Rockwell `EnableIn`/`EnableOut`, `EN` and `TT` pins are not modelled: `EN` is `IN`, and `TT` is `IN` while `Q` is false.
 - Pin names are case sensitive: `PT`, not `pt`.
 - `real_to_int`: rounds to the nearest whole number, and `x.5` goes to the nearest even number (as Rockwell documents).
-- `delay_T`: the first scan outputs `0` or `false`, unless the declaration gives a value (`delay1 : delay_real := 5.0;`).
+- Error and delay behavior are not built-in blocks. Declare the required `FUNCTION_BLOCK` interface in the script, then instantiate it as a user-defined type. The `delay_real` example above is treated as stateful by the editor: its output reads the previous scan's input. Any initial-state behavior belongs in the user-defined block implementation.
 - `and`, `or`: two inputs. Chain blocks for more.
 - Your own blocks: see [TODO.md](../TODO.md) (FBD-4, TR-5).
 
@@ -396,7 +400,7 @@ END_CHART;
 A `.hd` file holds one block and is not wrapped in `PROGRAM`. There are three kinds: `BASIC` (events, data, an
 execution control chart and its algorithms), `COMPOSITE` (instances of other blocks wired together) and `SERVICE`
 (the interface of a block whose behavior is built into the runtime). The example files are
-`examples/holon-block-basic.hd`, `holon-block-composite.hd` and `holon-block-service.hd`.
+`examples/holon-basic.hd`, `holon-composite.hd` and `holon-service.hd`.
 
 Events have a type, and only events of the same type connect (and only from an input to an output):
 

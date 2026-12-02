@@ -6,7 +6,11 @@
  * Stages: buildGraph (edges, levels) -> buildCards (steps with their action boxes and transitions)
  *         -> place (columns and rows) -> draw (merges, transitions, joins, steps).
  *
- * Steps are laid out in horizontal levels along the forward flow. A backward
+ * Layout is a left-anchored grid. Row = level along the forward flow; column = branch. The main
+ * flow runs down column 0 (the spine) at a fixed x, so every chart of a file shares one spine.
+ * The first successor of a step stays in its column and each further successor takes the next
+ * free column to its right. Nothing is centred and nothing is remembered: the layout is a pure
+ * function of the chart. A backward
  * transition is an intentional SFC jump: it is drawn either as a compact annotation
  * or as a routed loop with an arrow into its destination step.
  */
@@ -24,11 +28,15 @@
   const ROW_H = 156;
   const TOP_M = 48;
   const LEFT_M = 28;
-  const LEFT_M_WITH_JUMPS = 220; // minimum room for routed return transitions
+  const LANE_INSET = 8; // the outermost return lane, from the chart's left edge
+  const LANE_GAP = 24; // between neighbouring return lanes
   const ACTION_GAP = 12;
   const ACTION_H = 26;
   const ACTION_LINE_H = 18;
   const ACTION_GROUP_GAP = 4;
+  const QUALIFIER_W = 46;
+  const BAR_OVERHANG = 40; // how far a double bar sticks out beyond its outermost wire
+  const STEP_RX = 8; // rounded corners of a step box
   const STACK_CLEARANCE = 64; // wire room between the bottom of an action stack and the next row
 
   // ---------- model ----------
@@ -64,13 +72,27 @@
       });
     });
 
-    for (let pass = 0; pass < steps.length; pass++) {
+    // A synchronising join waits for all its sources, so they share one level (the deepest
+    // one): the branches then line up above the join bar even when one branch is longer.
+    const joinSources = joins
+      .map((j) => j.from.filter((name) => byName[name]))
+      .filter((names) => names.length > 1);
+    for (let pass = 0; pass < steps.length * 2 + 2; pass++) {
       let changed = false;
       edges.forEach((e) => {
         if (order[e.to] > order[e.from] && rank[e.to] < rank[e.from] + 1) {
           rank[e.to] = rank[e.from] + 1;
           changed = true;
         }
+      });
+      joinSources.forEach((names) => {
+        const deepest = Math.max(...names.map((name) => rank[name]));
+        names.forEach((name) => {
+          if (rank[name] < deepest) {
+            rank[name] = deepest;
+            changed = true;
+          }
+        });
       });
       if (!changed) break;
     }
@@ -81,6 +103,7 @@
       if (!levels[r]) levels[r] = [];
       levels[r].push(st);
     });
+    for (let r = 0; r < levels.length; r++) if (!levels[r]) levels[r] = [];
     const backwardEdges = edges.filter(
       (e) => !e.join && e.node.type === 'Transition' && order[e.to] <= order[e.from],
     );
@@ -145,10 +168,16 @@
       if (!showActions) acts = [];
       acts.forEach((a) => {
         if (!a.lines.length) a.lines = [''];
-        a.qw = Math.max(46, a.q.length * 7.5 + 16);
+        const space = a.q.indexOf(' ');
+        a.qualText = space < 0 ? a.q : a.q.slice(0, space);
+        a.timeText = space < 0 ? '' : a.q.slice(space + 1);
+        // Every qualifier letter box is the same width, so stacked actions line up whether
+        // they show `L` or `DS`. A duration gets its own rectangle beside it.
+        a.qw = QUALIFIER_W;
+        a.timeW = a.timeText ? Math.max(44, a.timeText.length * 7.2 + 12) : 0;
         a.tw = Math.max(46, ...a.lines.map((line) => line.length * 7.2 + 18));
         a.h = Math.max(ACTION_H, a.lines.length * ACTION_LINE_H + 8);
-        maxTrailingW = Math.max(maxTrailingW, a.qw + a.tw);
+        maxTrailingW = Math.max(maxTrailingW, a.qw + a.timeW + a.tw);
       });
       const hidden = showActions ? 0 : total;
       const hiddenLabel = hidden ? `+ ${hidden}${hidden === 1 ? ' action' : ' actions'}` : '';
@@ -176,17 +205,161 @@
         rank: rank[st.name],
       };
       if (trs.length)
-        transitionGroups.push({ from: st.name, nodes: trs, alternative: trs.length > 1 });
+        transitionGroups.push({
+          from: st.name,
+          nodes: trs,
+          alternative: trs.length > 1,
+        });
       trs.forEach((tr) => {
         if (tr.to.length === 1 && byName[tr.to[0]] && rank[tr.to[0]] > rank[st.name]) {
-          (incoming[tr.to[0]] || (incoming[tr.to[0]] = [])).push({ from: st.name, node: tr });
+          (incoming[tr.to[0]] || (incoming[tr.to[0]] = [])).push({
+            from: st.name,
+            node: tr,
+          });
         }
       });
     });
     return { cards, transitionGroups, incoming, maxTrailingW };
   }
 
-  /** Steps with several incoming transitions from different steps share one converging rail. */
+  /**
+   * Steps and transitions belonging to the parallel branches of a fork that reconverge at a
+   * join. The map is keyed by step name and also gives the fork/join lines and branch index
+   * used by the drag-reorder preview.
+   */
+  function parallelBranchMap(steps, joins) {
+    const byName = Object.create(null);
+    steps.forEach((step) => (byName[step.name] = step));
+    const out = Object.create(null);
+    const joinCandidates = joins.filter((join) => join.from.length > 1);
+    const collect = (start, stops) => {
+      const names = [];
+      const seen = new Set();
+      const visit = (name) => {
+        if (seen.has(name) || !byName[name]) return;
+        seen.add(name);
+        names.push(name);
+        if (stops && stops.has(name)) return;
+        byName[name].body.forEach((item) => {
+          if (item.type === 'Transition') item.to.forEach((next) => visit(next));
+        });
+      };
+      visit(start);
+      return names.length ? names : null;
+    };
+    const distances = (start) => {
+      const map = new Map();
+      const visit = (name, distance) => {
+        if (!byName[name] || (map.has(name) && map.get(name) <= distance)) return;
+        map.set(name, distance);
+        byName[name].body.forEach((item) => {
+          if (item.type === 'Transition') item.to.forEach((next) => visit(next, distance + 1));
+        });
+      };
+      visit(start, 0);
+      return map;
+    };
+    const collectUntil = (start, stop) => {
+      const names = [];
+      const seen = new Set();
+      const visit = (name) => {
+        if (name === stop || seen.has(name) || !byName[name]) return;
+        seen.add(name);
+        names.push(name);
+        byName[name].body.forEach((item) => {
+          if (item.type === 'Transition') item.to.forEach(visit);
+        });
+      };
+      visit(start);
+      return names.length ? names : null;
+    };
+    const sources = [];
+    steps.forEach((step) =>
+      step.body.forEach((tr) => {
+        if (tr.type === 'Transition' && tr.to.length > 1) sources.push({ kind: 'transition', node: tr });
+      }),
+    );
+    joins.forEach((join) => {
+      if (join.to.length > 1) sources.push({ kind: 'join', node: join });
+    });
+    sources.forEach(({ kind, node }) => {
+      const targets = node.to.filter((name) => byName[name]);
+      if (targets.length < 2) return;
+      let stops = null;
+      let convergence = null;
+      if (kind === 'transition') {
+        for (const join of joinCandidates) {
+          const candidate = new Set(join.from);
+          const lists = targets.map((target) => collect(target, candidate));
+          if (lists.every((list) => list && candidate.has(list[list.length - 1]))) {
+            stops = candidate;
+            convergence = join;
+            break;
+          }
+        }
+      }
+      const lists = targets.map((target) => collect(target, stops));
+      if (!lists.every(Boolean)) return;
+      if (!stops) {
+        const seen = new Set();
+        if (lists.some((list) => list.some((name) => seen.has(name) || !seen.add(name)))) return;
+      }
+      const baseKey = `${kind}:${node.line}`;
+      lists.forEach((list, index) =>
+        list.forEach((name) => {
+          if (out[name]) return;
+          out[name] = {
+            key: `${baseKey}:${index}`,
+            index,
+            count: lists.length,
+            sourceKind: kind,
+            sourceLine: node.line,
+            joinLine: convergence ? convergence.line : 0,
+          };
+        }),
+      );
+    });
+    steps.forEach((step) => {
+      const transitions = step.body.filter(
+        (item) => item.type === 'Transition' && item.to.length === 1,
+      );
+      if (transitions.length < 2) return;
+      const targets = transitions.map((tr) => tr.to[0]).filter((name) => byName[name]);
+      if (targets.length !== transitions.length) return;
+      const maps = targets.map((target) => distances(target));
+      let common = null;
+      let best = Infinity;
+      maps[0].forEach((distance, name) => {
+        if (targets.indexOf(name) >= 0) return;
+        if (!maps.every((map) => map.has(name))) return;
+        const total = maps.reduce((sum, map) => sum + map.get(name), 0);
+        if (total < best) {
+          best = total;
+          common = name;
+        }
+      });
+      if (!common) return;
+      const lists = targets.map((target) => collectUntil(target, common));
+      if (!lists.every(Boolean)) return;
+      const baseKey = `alternatives:${step.line}`;
+      lists.forEach((list, index) =>
+        list.forEach((name) => {
+          if (out[name]) return;
+          out[name] = {
+            key: `${baseKey}:${index}`,
+            index,
+            count: lists.length,
+            sourceKind: 'alternatives',
+            sourceLine: step.line,
+            joinLine: 0,
+          };
+        }),
+      );
+    });
+    return out;
+  }
+
+  /** Steps with several incoming transitions from different sources share one converging rail. */
   function buildMerges(incoming) {
     const mergeGroups = [];
     const mergeLines = Object.create(null);
@@ -204,30 +377,93 @@
     return { mergeGroups, mergeLines };
   }
 
-  /** Centers each level on the chart and gives every step its (x, y) of the top middle of its box. */
-  function place(steps, graph, cards, maxTrailingW) {
-    const { levels, rank, backwardEdges } = graph;
-    const longestJumpLabel = backwardEdges.reduce(
-      (width, edge) => Math.max(width, (`${edge.node.cond} ◄ ${edge.to}`.length + 4) * 7.2),
-      0,
-    );
-    // Every return route gets its own vertical lane. Grow the left gutter rather
-    // than letting several routes or their condition labels collide.
-    const leftM = backwardEdges.length
-      ? Math.max(LEFT_M_WITH_JUMPS, 60 + longestJumpLabel + (backwardEdges.length - 1) * 24)
-      : LEFT_M;
-    const maxColumns = Math.max(...levels.map((a) => (a ? a.length : 0)).concat([1]));
+  /**
+   * The grid column of every step. Steps are visited level by level, so a step's sources are
+   * always placed before it.
+   *  - The first successor of a step takes its column; every further one takes the next free
+   *    column to the right.
+   *  - A step reached from several sources (a merge or a join) takes the leftmost of their columns.
+   *  - A column is free for a step when no other step sits in it on the same level, or (for a
+   *    branch) on a level the branch skips over. A column is therefore reused as soon as the
+   *    branch that held it has ended.
+   * A join counts as one source whose column is its leftmost source.
+   */
+  function assignColumns(steps, graph) {
+    const { rank, levels, backwardEdges } = graph;
+    const order = Object.create(null);
+    steps.forEach((st, i) => (order[st.name] = i));
+    const backward = new Set(backwardEdges);
+    const fwd = graph.edges.filter((e) => !backward.has(e) && rank[e.to] > rank[e.from]);
+
+    // Forward successors of each source, in the order the chart lists them. A join is its own
+    // source, keyed by its node, whose members are all its `from` steps.
+    const succ = new Map(); // source key -> ordered distinct targets
+    const into = Object.create(null); // target -> [{ key, from: [names] }]
+    fwd.forEach((e) => {
+      const key = e.join ? e.node : e.from;
+      if (!succ.has(key)) succ.set(key, []);
+      if (succ.get(key).indexOf(e.to) < 0) succ.get(key).push(e.to);
+      const list = into[e.to] || (into[e.to] = []);
+      if (!list.some((x) => x.key === key))
+        list.push({
+          key,
+          from: e.join ? e.node.from.filter((n) => rank[n] !== undefined) : [e.from],
+        });
+    });
+
+    const col = Object.create(null);
+    const used = []; // level -> columns taken
+    const taken = (r, c) => !!(used[r] && used[r].has(c));
+    const claim = (name, c) => {
+      col[name] = c;
+      (used[rank[name]] || (used[rank[name]] = new Set())).add(c);
+    };
+
+    levels.forEach((level) => {
+      level
+        .slice()
+        .sort((a, b) => order[a.name] - order[b.name])
+        .forEach((st) => {
+          const r = rank[st.name];
+          const sources = (into[st.name] || []).filter((x) =>
+            x.from.every((n) => col[n] !== undefined),
+          );
+          // The column each source offers: its own for a first successor, the next one otherwise.
+          let want = Infinity;
+          let from = r;
+          sources.forEach((x) => {
+            const base = Math.min(...x.from.map((n) => col[n]));
+            const first = succ.get(x.key)[0] === st.name;
+            const c = first ? base : base + 1;
+            if (c < want) want = c;
+            from = Math.min(from, Math.max(...x.from.map((n) => rank[n])) + 1);
+          });
+          if (want === Infinity) want = 0;
+          const first = sources.length && sources.some((x) => succ.get(x.key)[0] === st.name);
+          let c = want;
+          const free = (v) => {
+            for (let k = first ? r : from; k <= r; k++) if (taken(k, v)) return false;
+            return true;
+          };
+          while (!free(c)) c++;
+          claim(st.name, c);
+        });
+    });
+    return col;
+  }
+
+  /**
+   * Gives every step its (x, y) of the top middle of its box. Column 0 sits at a fixed x (the
+   * spine); column c sits c column widths to the right of it.
+   */
+  function place(steps, graph, cards, maxTrailingW, gutter) {
+    const { levels, rank } = graph;
+    const leftM = gutter;
     // Reserve enough width for the step and its trailing action/count area, but keep the
     // step anchored to the left edge of its column. Hiding actions may shrink the chart;
     // it must not move the step or the chart's left edge.
     const cardW = STEP_W + (maxTrailingW ? ACTION_GAP + maxTrailingW : 0);
     const colW = Math.max(178, cardW + 28);
-    const cardInset = 0;
-    // Keep the routed return gutter balanced with the right margin. The state
-    // columns then stay centred on the chart canvas even when backward transitions
-    // need extra room on the left.
-    const rightM = leftM;
-    const w = leftM + maxColumns * colW + rightM;
 
     // Rows with many actions need more height than the normal transition spacing.
     const levelHeights = levels.map((level) =>
@@ -240,30 +476,62 @@
     }
     const lastRank = Math.max(...steps.map((st) => rank[st.name]).concat([0]));
     const h = rowY[lastRank] + (levelHeights[lastRank] || STEP_H) + 28;
+
+    const col = assignColumns(steps, graph);
+    const columns = Math.max(0, ...steps.map((st) => col[st.name])) + 1;
+    const w = leftM + columns * colW;
+
     const pos = Object.create(null);
-    levels.forEach((level, r) => {
-      if (!level) return;
-      const span = level.length * colW;
-      const startX = leftM + (w - leftM - rightM - span) / 2;
-      level.forEach((st, c) => {
-        pos[st.name] = {
-          x: startX + c * colW + cardInset + STEP_W / 2,
-          y: rowY[r],
-        };
-      });
+    steps.forEach((st) => {
+      pos[st.name] = {
+        x: leftM + col[st.name] * colW + STEP_W / 2,
+        y: rowY[rank[st.name]],
+        col: col[st.name],
+      };
     });
     return { w, h, pos, leftM };
   }
 
+  /**
+   * The left margin a chart needs: a plain margin, or room for its routed return lanes and
+   * condition labels. A file draws all its charts with the widest of these, so their spines
+   * line up and stay put when a jump is added or removed.
+   */
+  function gutterOf(steps, joins, returnStyle) {
+    const { backwardEdges } = buildGraph(steps || [], joins || []);
+    if (!backwardEdges.length) return LEFT_M;
+    const widest = (text) =>
+      backwardEdges.reduce((width, edge) => Math.max(width, text(edge).length * 7.2 + 12), 0);
+    if (returnStyle === 'compact') {
+      // The jump is a text beside its source step, running left from it.
+      return Math.max(LEFT_M, 24 + widest((edge) => `${edge.node.cond}  ◄ ${edge.to}`));
+    }
+    // Lanes on the left edge, then the shared label column, then a gap to the spine.
+    const lanes = LANE_INSET + (backwardEdges.length - 1) * LANE_GAP;
+    return Math.max(LEFT_M, lanes + 14 + widest((edge) => edge.node.cond) + 22);
+  }
+
   // ---------- drawing ----------
 
+  /** Data attributes for an element that belongs to a draggable parallel branch. */
+  function branchAttrs(f, name) {
+    const b = f.model.branchOf && f.model.branchOf[name];
+    return b
+      ? ` data-sfc-branch="${svg.esc(b.key)}" data-sfc-branch-index="${b.index}" ` +
+          `data-sfc-branch-count="${b.count}" data-sfc-source-kind="${b.sourceKind}" ` +
+          `data-sfc-source-line="${b.sourceLine}" data-sfc-join-line="${b.joinLine}"`
+      : '';
+  }
+
+  const withBranch = (f, name, content) => {
+    const attrs = branchAttrs(f, name);
+    return attrs ? `<g${attrs}>${content}</g>` : content;
+  };
+
   function doubleBar(x1, x2, y) {
-    let lo = Math.min(x1, x2);
-    let hi = Math.max(x1, x2);
-    if (hi - lo < 34) {
-      lo -= 17;
-      hi += 17;
-    }
+    // The bar always overhangs the outermost wires, so it reads as a bar rather than a wire.
+    const lo = Math.min(x1, x2) - BAR_OVERHANG;
+    const hi = Math.max(x1, x2) + BAR_OVERHANG;
     return line(lo, y - 3, hi, y - 3, 'r') + line(lo, y + 3, hi, y + 3, 'r');
   }
 
@@ -280,12 +548,21 @@
     const left = side === 'left';
     const text = label;
     const textW = text.length * 7.2 + 12;
-    return lineGroup(
-      node.line,
+    return (
+      `<g data-line="${node.line}">` +
+      line(x - 9, y, x + 9, y, 'r') +
+      `<g data-sfc-condition-line="${node.line}">` +
       hit(left ? x - textW - 18 : x - 4, y - 13, textW + 22, 26) +
-        line(x - 9, y, x + 9, y, 'r') +
-        txt(left ? x - 14 : x + 14, y + 4, text, 'm', left ? 'end' : 'start'),
+      txt(left ? x - 14 : x + 14, y + 4, text, 'm', left ? 'end' : 'start') +
+      '</g></g>'
     );
+  }
+
+  /** The y of the single rail where the alternatives of a merge group converge. */
+  function mergeRailY(f, g) {
+    const target = f.top(g.target);
+    const sourceY = Math.max(...g.edges.map((e) => f.bottom(e.from).y));
+    return sourceY + Math.max(14, (target.y - sourceY) / 2);
   }
 
   /** Converging alternatives share a single (not double) rail; each condition stays on its own branch. */
@@ -293,23 +570,28 @@
     let out = '';
     f.model.mergeGroups.forEach((g) => {
       const target = f.top(g.target);
-      const sourceY = Math.max(...g.edges.map((e) => f.bottom(e.from).y));
-      const railY = sourceY + Math.max(14, (target.y - sourceY) / 2);
+      const railY = mergeRailY(f, g);
       const xs = g.edges.map((e) => f.bottom(e.from).x);
       const all = xs.concat([target.x]);
       const lo = Math.min(...all);
       const hi = Math.max(...all);
       // The rail is selected as a whole (all its transitions) through its own data-rail.
-            out += railGroup(
+      out += railGroup(
         g.edges.map((e) => e.node),
         hit(lo - 12, railY - 10, hi - lo + 24, 20),
       );
       g.edges.forEach((e, i) => {
         const { x, y: sy } = f.bottom(e.from);
         const mid = sy + (railY - sy) / 2;
-        out += line(x, sy, x, mid - 3, 'w');
-        out += transitionMark(x, mid, e.node.cond, e.node, i === 0 ? 'left' : 'right');
-        out += line(x, mid + 3, x, railY, 'w');
+        // The wire into the rail belongs to the branch it ends, so it follows that branch
+        // while the branch is dragged; the rail itself stays where it is.
+        out += withBranch(
+          f,
+          e.from,
+          line(x, sy, x, mid - 3, 'w') +
+            transitionMark(x, mid, e.node.cond, e.node, 'right') +
+            line(x, mid + 3, x, railY, 'w'),
+        );
       });
       out += line(lo, railY, hi, railY, 'w');
       out += line(target.x, railY, target.x, target.y, 'w');
@@ -327,7 +609,7 @@
     const minX = Math.min(...targetXs);
     const maxX = Math.max(...targetXs);
     // The rail is selected as a whole (all its transitions) through its own data-rail.
-        let out = railGroup(g.nodes, hit(minX - 16, railY - 10, maxX - minX + 32, 20));
+    let out = railGroup(g.nodes, hit(minX - 16, railY - 10, maxX - minX + 32, 20));
     out += line(source.x, source.y, source.x, railY, 'w');
     out += line(Math.min(source.x, minX), railY, Math.max(source.x, maxX), railY, 'w');
     g.nodes.forEach((tr, i) => {
@@ -336,34 +618,50 @@
       const x = f.x0 + tp.x;
       const top = f.y0 + tp.y;
       const mid = (railY + top) / 2;
-      out += line(x, railY, x, mid - 3, 'w');
-      out += transitionMark(x, mid, tr.cond, tr, i === 0 ? 'left' : 'right');
-      out += line(x, mid + 3, x, top, 'w');
+      // The wire from the divergence rail belongs to the branch it starts.
+      out += withBranch(
+        f,
+        tr.to[0],
+        line(x, railY, x, mid - 3, 'w') +
+          transitionMark(x, mid, tr.cond, tr, 'right') +
+          line(x, mid + 3, x, top, 'w'),
+      );
     });
     return out;
   }
 
-  /** A transition to several steps at once: a double bar with a wire down to each target. */
+  /**
+   * A transition to several steps at once (a simultaneous divergence): the transition tick and
+   * its condition sit on the wire leaving the source, above a wide double bar with one wire
+   * down to each target.
+   */
   function drawFork(f, tr, source) {
     const { pos } = f.model;
     const xs = tr.to.filter((n) => pos[n]).map((n) => f.x0 + pos[n].x);
     if (!xs.length) return '';
-    const railY = source.y + 20;
     const minX = Math.min(...xs);
     const maxX = Math.max(...xs);
-    let out = line(source.x, source.y, source.x, railY - 3, 'r');
-    out += doubleBar(minX, maxX, railY);
-    if (source.x < minX || source.x > maxX) {
-      out += line(Math.min(source.x, minX), railY, Math.max(source.x, maxX), railY, 'r');
-    }
-    // Keep the fork condition below the double bar. Centering it in the gap between
-    // branch columns keeps it clear of the incoming stem.
-    out += txt((minX + maxX) / 2, railY + 19, tr.cond, 'm');
+    const targetTop = Math.min(...tr.to.filter((n) => pos[n]).map((n) => f.y0 + pos[n].y));
+    const gap = Math.max(40, targetTop - source.y);
+    const tickY = source.y + gap * 0.25;
+    const railY = source.y + gap * 0.55;
+    // The wire from the bar down to each target; the source wire ends at the bar.
+    let out = line(source.x, source.y, source.x, tickY - 3, 'r');
+    out += line(source.x, tickY + 3, source.x, railY - 3, 'r');
+    out += doubleBar(Math.min(minX, source.x), Math.max(maxX, source.x), railY);
     tr.to.forEach((n) => {
       if (!pos[n]) return;
-      out += line(f.x0 + pos[n].x, railY + 3, f.x0 + pos[n].x, f.y0 + pos[n].y, 'r');
+      const wire = line(f.x0 + pos[n].x, railY + 3, f.x0 + pos[n].x, f.y0 + pos[n].y, 'r');
+      const attrs = branchAttrs(f, n);
+      out += attrs ? `<g${attrs}>${wire}</g>` : wire;
     });
-    out += lineGroup(tr.line, hit(minX - 18, railY - 20, maxX - minX + 36, 40));
+    const barLo = Math.min(minX, source.x) - BAR_OVERHANG;
+    const barHi = Math.max(maxX, source.x) + BAR_OVERHANG;
+    out += lineGroup(
+      tr.line,
+      hit(barLo - 6, railY - 12, barHi - barLo + 12, 24) +
+        transitionMark(source.x, tickY, tr.cond, tr, 'right'),
+    );
     return out;
   }
 
@@ -390,7 +688,9 @@
     if (!tp) return '';
     const lane = f.model.jumpLanes[tr.line] || 0;
     const laneCount = f.model.backwardEdges.length;
-    const laneX = f.x0 + f.model.leftM - 26 - (laneCount - 1 - lane) * 24;
+    // Lane 0 (the longest return) is the outermost and sits on the chart's left edge; the
+    // others follow towards the spine.
+    const laneX = f.x0 + LANE_INSET + lane * LANE_GAP;
     const sourceLeft = source.x - STEP_W / 2;
     const sourceY = source.boxY - STEP_H / 2;
     const targetX = f.x0 + tp.x - STEP_W / 2;
@@ -408,7 +708,7 @@
     const routeIndex = sameRoute.findIndex((edge) => edge.node.line === tr.line);
     const baseMarkY = sourceY - Math.min(36, (sourceY - targetY) / 3);
     const markOffset = (Math.max(0, routeIndex) - (sameRoute.length - 1) / 2) * 32;
-    const markMinY = targetY + 8;
+    const markMinY = targetY + 16;
     const markMaxY = sourceY - 8;
     const markY =
       markMaxY >= markMinY
@@ -416,12 +716,9 @@
         : (sourceY + targetY) / 2;
     const conditionLabel = tr.cond;
     const labelW = conditionLabel.length * 7.2 + 12;
-    // All return conditions share a label column to the left of the outermost
-    // route. Aligning each label to its own lane lets longer labels run across
-    // neighbouring loop wires (for example, an inner label can cross the outer
-    // lane). A common right edge keeps every condition clear of every lane.
-    const outerLaneX = f.x0 + f.model.leftM - 26 - (laneCount - 1) * 24;
-    const labelRight = outerLaneX - 12;
+    // All return conditions share one label column to the right of the innermost lane, so
+    // no label runs over a lane's own mark or its wire. Labels are left-aligned there.
+    const labelLeft = f.x0 + LANE_INSET + (laneCount - 1) * LANE_GAP + 14;
     let out = '';
     out += line(sourceLeft, sourceY, laneX, sourceY, 'w');
     out += line(laneX, sourceY, laneX, markY + 3, 'w');
@@ -430,8 +727,11 @@
     out += line(laneX, markY - 3, laneX, targetY, 'w');
     out += line(laneX, targetY, arrowX - 8, targetY, 'w');
     out += arrowTipRight(arrowX, targetY, 8);
-    out += txt(labelRight, markY + 4, conditionLabel, 'm', 'end');
-    return lineGroup(tr.line, hit(labelRight - labelW - 8, markY - 15, labelW + 16, 30) + out);
+    out += txt(labelLeft, markY + 4, conditionLabel, 'm', 'start');
+    return lineGroup(
+      tr.line,
+      hit(laneX - 10, markY - 15, labelLeft - laneX + labelW + 10, 30) + out,
+    );
   }
 
   function drawBackward(f, tr, source) {
@@ -469,6 +769,7 @@
     let out = '';
     f.model.transitionGroups.forEach((g) => {
       const source = f.bottom(g.from);
+      let piece = '';
       if (g.alternative) {
         const backward = g.nodes.filter((tr) => {
           const target = f.model.pos[tr.to[0]];
@@ -476,22 +777,26 @@
         });
         const forward = g.nodes.filter((tr) => backward.indexOf(tr) === -1);
         backward.forEach((tr) => {
-          out += drawBackward(f, tr, source);
+          piece += drawBackward(f, tr, source);
         });
-        if (forward.length > 1)
-          out += drawAlternatives(f, { ...g, nodes: forward }, source);
-        else if (forward.length === 1)
-          out += drawSingle(f, g, forward[0], source);
+        if (forward.length > 1) piece += drawAlternatives(f, { ...g, nodes: forward }, source);
+        else if (forward.length === 1) piece += drawSingle(f, g, forward[0], source);
+        out += withBranch(f, g.from, piece);
         return;
       }
       const tr = g.nodes[0];
       if (tr.to.length === 1 && f.model.mergeLines[tr.line]) return; // drawn by drawMerges
-      out += tr.to.length > 1 ? drawFork(f, tr, source) : drawSingle(f, g, tr, source);
+      piece = tr.to.length > 1 ? drawFork(f, tr, source) : drawSingle(f, g, tr, source);
+      out += withBranch(f, g.from, piece);
     });
     return out;
   }
 
-  /** All source steps connect to a double bar; the target(s) leave that bar together. */
+  /**
+   * A synchronising join: all source steps end on a double bar; below it the transition tick and
+   * its condition sit on a single wire. With several targets that wire continues into a second
+   * double bar (the divergence) with one wire down to each target.
+   */
   function drawJoins(f) {
     const { pos } = f.model;
     let out = '';
@@ -503,22 +808,52 @@
       const targetXs = targets.map((n) => f.x0 + pos[n].x);
       const sourceY = Math.max(...sources.map((n) => f.bottom(n).y));
       const targetY = Math.min(...targets.map((n) => f.y0 + pos[n].y));
-      const railY = sourceY + Math.max(14, (targetY - sourceY) / 2);
-      const allXs = sourceXs.concat(targetXs);
-      const lo = Math.min(...allXs);
-      const hi = Math.max(...allXs);
+      const gap = Math.max(60, targetY - sourceY);
+      const multi = targets.length > 1;
+      const joinY = sourceY + gap * 0.2;
+      const tickY = sourceY + gap * 0.45;
+      const forkY = sourceY + gap * 0.7;
+      const cx = multi ? Math.min(...sourceXs) : targetXs[0];
+      const joinXs = sourceXs.concat([cx]);
+      const joinLo = Math.min(...joinXs);
+      const joinHi = Math.max(...joinXs);
       sources.forEach((n) => {
         const x = f.x0 + pos[n].x;
-        out += line(x, f.bottom(n).y, x, railY - 3, 'r');
+        const wire = line(x, f.bottom(n).y, x, joinY - 3, 'r');
+        const attrs = branchAttrs(f, n);
+        out += attrs ? `<g${attrs}>${wire}</g>` : wire;
       });
-      out += doubleBar(lo, hi, railY);
-      targets.forEach((n) => {
-        const x = f.x0 + pos[n].x;
-        out += line(x, railY + 3, x, f.y0 + pos[n].y, 'r');
-      });
+      out += doubleBar(joinLo, joinHi, joinY);
+      let hitLo = joinLo - BAR_OVERHANG;
+      let hitHi = joinHi + BAR_OVERHANG;
+      // The divergence bar below the condition selects the same transition as the join bar above.
+      let forkHit = '';
+      if (multi) {
+        const forkXs = targetXs.concat([cx]);
+        const forkLo = Math.min(...forkXs);
+        const forkHi = Math.max(...forkXs);
+        out += line(cx, joinY + 3, cx, tickY - 3, 'r');
+        out += line(cx, tickY + 3, cx, forkY - 3, 'r');
+        out += doubleBar(forkLo, forkHi, forkY);
+        targets.forEach((n) => {
+          const x = f.x0 + pos[n].x;
+          out += line(x, forkY + 3, x, f.y0 + pos[n].y, 'r');
+        });
+        forkHit = hit(
+          forkLo - BAR_OVERHANG - 6,
+          forkY - 12,
+          forkHi - forkLo + BAR_OVERHANG * 2 + 12,
+          24,
+        );
+      } else {
+        out += line(cx, joinY + 3, cx, tickY - 3, 'r');
+        out += line(cx, tickY + 3, cx, f.y0 + pos[targets[0]].y, 'r');
+      }
       out += lineGroup(
         j.line,
-        hit(lo - 12, railY - 22, hi - lo + 24, 42) + txt((lo + hi) / 2, railY - 12, j.cond, 'm'),
+        hit(hitLo - 6, joinY - 12, hitHi - hitLo + 12, 24) +
+          forkHit +
+          transitionMark(cx, tickY, j.cond, j, 'right'),
       );
     });
     return out;
@@ -534,7 +869,8 @@
       if (!f.model.stemmed[st.name]) return;
       const from = f.top(st.name);
       const to = f.bottom(st.name);
-      if (to.y > from.y + STEP_H) out += line(from.x, from.y + STEP_H, from.x, to.y, 'r');
+      if (to.y > from.y + STEP_H)
+        out += withBranch(f, st.name, line(from.x, from.y + STEP_H, from.x, to.y, 'r'));
     });
     return out;
   }
@@ -547,89 +883,215 @@
       const p = f.top(st.name);
       const bx = p.x - STEP_W / 2;
       const top = p.y;
-      out += lineGroup(
-        st.line,
+      out +=
+        `<g class="sfc-step" data-line="${st.line}" data-sfc-step-line="${st.line}"${branchAttrs(f, st.name)}>` +
         hit(bx - 5, top - 5, STEP_W + 10, 50) +
-          rect('bx', bx, top, STEP_W, STEP_H) +
-          (st.initial ? rect('bx', bx + 4, top + 4, STEP_W - 8, STEP_H - 8) : '') +
-          txt(p.x, top + 25, st.name, 'b'),
-      );
+        rect('bx', bx, top, STEP_W, STEP_H, STEP_RX) +
+        (st.initial ? rect('bx', bx + 4, top + 4, STEP_W - 8, STEP_H - 8, STEP_RX - 3) : '') +
+        txt(p.x, top + 25, st.name, 'b') +
+        '</g>';
       if (c.hidden) {
         out += txt(bx + STEP_W + ACTION_GAP, top + 24, c.hiddenLabel, 'm', 'start');
       }
       const ax = bx + STEP_W + ACTION_GAP;
-      c.acts.forEach((a) => {
+      c.acts.forEach((a, boxIndex) => {
         const ay = top + a.y;
+        const bodyX = ax + a.qw + a.timeW;
         // Plain action rows are centred; a scope box is left-aligned so its pin label and its
         // FOR operation can each be lit up on their own.
-        const textX = ax + a.qw + 9;
-        const targetRows = a.lines
-          .map((target, index) =>
-            a.scope
-              ? txt(textX, ay + 17 + index * ACTION_LINE_H, target, '', 'start')
-              : txt(ax + a.qw + a.tw / 2, ay + 17 + index * ACTION_LINE_H, target, ''),
-          )
-          .join('');
+        const textX = bodyX + 9;
         const rowY = (index) => ay + 3 + index * ACTION_LINE_H;
         const labelW = a.label ? (a.label.length + 1) * 7.2 : 0;
-        // One band per FOR line (data-for-line), so the editor can light up the row of the FOR
-        // that is selected in the text.
-        const forRows = (a.forLines || [])
-          .map((n, index) => {
-            if (!n) return '';
-            const x = a.scope ? textX + labelW - 3 : ax + a.qw + 2;
-            const w = a.scope ? a.values[index].length * 7.2 + 6 : a.tw - 4;
-            return `<rect class="forrow" data-for-line="${n}" x="${x}" y="${rowY(
-              index,
-            )}" width="${w}" height="${ACTION_LINE_H}" rx="2"/>`;
+        const CW = 7.2;
+        const rows = a.lines
+          .map((lineText, index) => {
+            const target = (a.targets || [])[index] || null;
+            const line = target ? target.line : 0;
+            let content = '';
+            if (line) {
+              const x = a.scope ? textX + labelW - 3 : bodyX + 2;
+              const w = a.scope ? a.values[index].length * 7.2 + 6 : a.tw - 4;
+              content += `<rect class="forrow" data-for-line="${line}" x="${x}" y="${rowY(
+                index,
+              )}" width="${w}" height="${ACTION_LINE_H}" rx="2"/>`;
+            }
+            if (a.scope) {
+              content += `<rect class="scoperow" data-scope-line="${a.scope.line}" x="${
+                textX - 3
+              }" y="${rowY(index)}" width="${(a.label.length - 1) * 7.2 + 6}" height="${ACTION_LINE_H}" rx="2"/>`;
+            }
+            content += a.scope
+              ? txt(textX, ay + 17 + index * ACTION_LINE_H, lineText, '', 'start')
+              : txt(bodyX + a.tw / 2, ay + 17 + index * ACTION_LINE_H, lineText, '');
+            if (f.model.varBars && target) {
+              const start = a.scope
+                ? textX + labelW
+                : bodyX + a.tw / 2 - (lineText.length * CW) / 2;
+              const common = `data-var-line="${target.line || 0}" y="${rowY(index)}" height="${ACTION_LINE_H}" rx="2"`;
+              content += `<rect class="actvar" data-var-target="${svg.esc(target.target)}"${a.scope ? ' data-var-scope="1"' : ''} ${common} x="${a.scope ? start - 1 : start - 8}" width="${target.target.length * CW + (a.scope ? 2 : 9)}"/>`;
+              if (!a.scope)
+                content += `<rect class="actvar-bar" x="${start - 6}" y="${rowY(index) + 2}" width="3" height="${ACTION_LINE_H - 4}" rx="1.5"/>`;
+              else
+                content += `<rect class="actscope" data-scope="${svg.esc(a.scope.instance + '.' + a.scope.pin)}" data-scope-line="${a.scope.line}" x="${start - labelW - 2}" y="${rowY(index)}" width="${labelW + 1}" height="${ACTION_LINE_H}" rx="2"/>`;
+              if (target.value !== null)
+                content += `<rect class="actval" data-var-value="${svg.esc(target.value)}" ${common} x="${start + (target.target.length + 4) * CW - 1}" width="${String(target.value).length * CW + 2}"/>`;
+            }
+            return line
+              ? `<g class="sfc-action-row" data-line="${line}" data-for-line="${line}">` +
+                  hit(bodyX, rowY(index), a.tw, ACTION_LINE_H) +
+                  content +
+                  '</g>'
+              : content;
           })
           .join('');
-        // One band over the `instance.pin:` label (data-scope-line), lit up when the SCOPE line
-        // is selected in the text.
-        const scopeRows = a.scope
-          ? a.lines
-              .map(
-                (_, index) =>
-                  `<rect class="scoperow" data-scope-line="${a.scope.line}" x="${
-                    textX - 3
-                  }" y="${rowY(index)}" width="${(a.label.length - 1) * 7.2 + 6}" height="${ACTION_LINE_H}" rx="2"/>`,
-              )
-              .join('')
-          : '';
-        // Editor only: the variable and the value of each row can be edited by double-click. A
-        // plain row (no SCOPE) also gets a small bar before the variable, lit up on hover.
-        const CW = 7.2;
-        const varRows = !f.model.varBars
-          ? ''
-          : (a.targets || [])
-              .map((t, index) => {
-                const rowText = a.lines[index];
-                const start = a.scope ? textX + labelW : ax + a.qw + a.tw / 2 - (rowText.length * CW) / 2;
-                const common = `data-var-line="${t.line || 0}" y="${rowY(index)}" height="${ACTION_LINE_H}" rx="2"`;
-                let r =
-                  `<rect class="actvar" data-var-target="${svg.esc(t.target)}"${a.scope ? ' data-var-scope="1"' : ''} ${common} x="${a.scope ? start - 1 : start - 8}" width="${t.target.length * CW + (a.scope ? 2 : 9)}"/>`;
-                if (!a.scope)
-                  r += `<rect class="actvar-bar" x="${start - 6}" y="${rowY(index) + 2}" width="3" height="${ACTION_LINE_H - 4}" rx="1.5"/>`;
-                else
-                  r += `<rect class="actscope" data-scope="${svg.esc(a.scope.instance + '.' + a.scope.pin)}" data-scope-line="${a.scope.line}" x="${start - labelW - 2}" y="${rowY(index)}" width="${labelW + 1}" height="${ACTION_LINE_H}" rx="2"/>`;
-                if (t.value !== null)
-                  r += `<rect class="actval" data-var-value="${svg.esc(t.value)}" ${common} x="${start + (t.target.length + 4) * CW - 1}" width="${String(t.value).length * CW + 2}"/>`;
-                return r;
-              })
-              .join('');
-        // Every box of an action carries the action's line, so selecting the ACTION lights all of them.
+        const bodyLine = (a.targets || [])[0] ? a.targets[0].line : a.node.line;
+        const centerY = ay + a.h / 2 + 5;
+        // The qualifier letter, its duration and the FOR block are separate rectangles joined
+        // edge to edge. Qualifier boxes keep one width so stacked actions line up.
+        let qualifier = txt(ax + a.qw / 2, centerY, a.qualText, 'm');
+        if (a.timeText) {
+          qualifier +=
+            `<g class="sfc-qualifier-time" data-sfc-action-time="${a.node.line}" data-sfc-action-scope="${a.scope ? a.scope.line : 0}" data-sfc-time-value="${svg.esc(a.timeText)}">` +
+            hit(ax + a.qw, ay, a.timeW, a.h) +
+            rect('bx', ax + a.qw, ay, a.timeW, a.h) +
+            txt(ax + a.qw + a.timeW / 2, centerY, a.timeText, 'sfc-qualifier-time-text') +
+            '</g>';
+        }
         out +=
-          `<g data-line="${a.node.line}" data-action-line="${a.node.line}">` +
-          hit(ax, ay, a.qw + a.tw, a.h) +
+          `<g class="sfc-action-qualifier" data-line="${a.node.line}" data-action-line="${a.node.line}" data-sfc-action-line="${a.node.line}" data-sfc-action-box="${st.line}:${boxIndex}" data-sfc-action-scope="${a.scope ? a.scope.line : 0}" data-sfc-step-line="${st.line}"${branchAttrs(f, st.name)}>` +
+          hit(ax, ay, a.qw, a.h) +
           rect('bx', ax, ay, a.qw, a.h) +
-          rect('bx', ax + a.qw, ay, a.tw, a.h) +
-          scopeRows +
-          forRows +
-          txt(ax + a.qw / 2, ay + a.h / 2 + 5, a.q, 'm') +
-          targetRows +
-          varRows +
+          qualifier +
+          '</g>' +
+          `<g class="sfc-action-body" data-line="${bodyLine}" data-action-body-line="${a.node.line}" data-sfc-action-line="${a.node.line}" data-sfc-action-box="${st.line}:${boxIndex}" data-sfc-action-scope="${a.scope ? a.scope.line : 0}" data-sfc-step-line="${st.line}"${branchAttrs(f, st.name)}>` +
+          hit(bodyX, ay, a.tw, a.h) +
+          rect('bx', bodyX, ay, a.tw, a.h) +
+          rows +
           '</g>';
       });
+    });
+    return out;
+  }
+
+  /**
+   * Connection nodes of an SFC: one on each side of every forward transition or joining edge.
+   * A source-side node belongs to the step leaving the transition; a target-side node belongs
+   * to the step arriving from it. Their data attributes identify the edge for insertion.
+   */
+  function drawNodes(f) {
+    const dot = (x, y, attrs) =>
+      `<g class="sfc-node" ${attrs}>` +
+      `<circle class="sfc-node-hit" cx="${x}" cy="${y}" r="9"/>` +
+      `<circle class="sfc-node-dot" cx="${x}" cy="${y}" r="4"/></g>`;
+    const groups = new Map();
+    f.model.edges.forEach((edge) => {
+      if (f.model.backwardEdges.indexOf(edge) >= 0) return;
+      const line = edge.node.line;
+      const entry = groups.get(line) || {
+        node: edge.node,
+        join: !!edge.join,
+        edges: [],
+      };
+      entry.edges.push(edge);
+      groups.set(line, entry);
+    });
+    // Alternatives that converge on one step share a rail, so their edges have no stretch of
+    // wire of their own below it. Each gets its node on its own branch instead, midway between
+    // its transition mark and the rail. (Both edges would otherwise put their node on the same
+    // spot above the target, and the one drawn last would take every click.)
+    const branchNodes = new Map();
+    f.model.mergeGroups.forEach((g) => {
+      const railY = mergeRailY(f, g);
+      g.edges.forEach((e) => {
+        const { x, y: sy } = f.bottom(e.from);
+        const mid = sy + (railY - sy) / 2;
+        branchNodes.set(e.node.line, { x, y: (mid + railY) / 2 });
+      });
+    });
+    let out = '';
+    groups.forEach(({ node, join, edges }) => {
+      const line = node.line;
+      if (!join && branchNodes.has(line)) {
+        const at = branchNodes.get(line);
+        out += dot(
+          at.x,
+          at.y,
+          `data-sfc-node="transition-target" data-sfc-line="${line}" data-sfc-target="${svg.esc(edges[0].to)}"`,
+        );
+        return;
+      }
+      if (join) {
+        const sources = Array.from(new Set(edges.map((edge) => edge.from)));
+        const targets = Array.from(new Set(edges.map((edge) => edge.to)));
+        const sourceY = Math.max(...sources.map((from) => f.bottom(from).y));
+        const targetY = Math.min(...targets.map((to) => f.top(to).y));
+        const gap = Math.max(60, targetY - sourceY);
+        const tickY = sourceY + gap * 0.45;
+        const cx =
+          targets.length > 1
+            ? Math.min(...sources.map((from) => f.bottom(from).x))
+            : f.top(targets[0]).x;
+        // A join with one target keeps a single node (the target side), like a plain
+        // transition. Only a join that forks again needs a node behind its condition.
+        if (targets.length > 1)
+          if (targets.length > 1)
+          out += dot(cx, tickY + 18, `data-sfc-node="join-after" data-sfc-line="${line}"`);
+        targets.forEach((to) => {
+          const target = f.top(to);
+          out += dot(
+            target.x,
+            target.y - 14,
+            `data-sfc-node="join-target" data-sfc-line="${line}" data-sfc-target="${svg.esc(to)}"`,
+          );
+        });
+        return;
+      }
+      const from = edges[0].from;
+      const targets = Array.from(new Set(edges.map((edge) => edge.to)));
+      const source = f.bottom(from);
+      if (targets.length > 1) {
+        const minTop = Math.min(...targets.map((to) => f.top(to).y));
+        const tickY = source.y + Math.max(40, minTop - source.y) * 0.25;
+        out += dot(
+          source.x,
+          tickY + 18,
+          `data-sfc-node="transition-after" data-sfc-line="${line}"`,
+        );
+      }
+      targets.forEach((to) => {
+        const target = f.top(to);
+        out += dot(
+          target.x,
+          target.y - 14,
+          `data-sfc-node="transition-target" data-sfc-line="${line}" data-sfc-target="${svg.esc(to)}"`,
+        );
+      });
+    });
+    const incoming = new Set();
+    const outgoing = new Set();
+    // Backward edges are return jumps, not a connection above the step: a step that is only
+    // jumped back to (such as an initial step that a loop returns to) still gets its top node.
+    f.model.edges.forEach((edge) => {
+      if (f.model.backwardEdges.indexOf(edge) < 0) incoming.add(edge.to);
+      outgoing.add(edge.from);
+    });
+    f.model.steps.forEach((step) => {
+      const top = f.top(step.name);
+      const bottom = f.bottom(step.name);
+      if (!incoming.has(step.name)) {
+        out += dot(
+          top.x,
+          top.y - 4,
+          `data-sfc-node="before-step" data-sfc-line="${step.line}" data-sfc-target="${svg.esc(step.name)}"`,
+        );
+      }
+      if (!outgoing.has(step.name)) {
+        out += dot(
+          bottom.x,
+          bottom.y + 4,
+          `data-sfc-node="after-step" data-sfc-line="${step.line}" data-sfc-source="${svg.esc(step.name)}"`,
+        );
+      }
     });
     return out;
   }
@@ -639,8 +1101,9 @@
   /**
    * @param steps  Step nodes, in source order
    * @param joins  JoinTransition nodes
-   * @param opts   { actions: false, returnTransitions: 'compact' | 'loop' }
-   *               hides action boxes or chooses how backward transitions are drawn
+   * @param opts   { actions: false, returnTransitions: 'compact' | 'loop', gutter: number }
+   *               hides action boxes, chooses how backward transitions are drawn, and sets the
+   *               left margin (see gutterOf) so that several charts share one spine
    * @returns      { w, h, draw(x, y) }
    */
   function layoutSfcCore(steps, joins, opts) {
@@ -652,7 +1115,15 @@
       graph,
       showActions,
     );
-    const { w, h, pos, leftM } = place(steps, graph, cards, maxTrailingW);
+    const { w, h, pos, leftM } = place(
+      steps,
+      graph,
+      cards,
+      maxTrailingW,
+      opts && typeof opts.gutter === 'number'
+        ? opts.gutter
+        : gutterOf(steps, joins, opts && opts.returnTransitions),
+    );
     const { mergeGroups, mergeLines } = buildMerges(incoming);
     // Route the longest return first so it takes the outer lane. This makes
     // nested returns non-crossing: a return from a lower step goes around the
@@ -689,6 +1160,8 @@
       pos,
       leftM,
       backwardEdges,
+      edges: graph.edges,
+      branchOf: parallelBranchMap(steps, joins),
       jumpLanes,
       stemmed,
       returnTransitions: opts && opts.returnTransitions === 'compact' ? 'compact' : 'loop',
@@ -712,7 +1185,14 @@
             boxY: y0 + pos[name].y + STEP_H,
           }),
         };
-        return drawStems(f) + drawMerges(f) + drawTransitions(f) + drawJoins(f) + drawSteps(f);
+        return (
+          drawStems(f) +
+          drawMerges(f) +
+          drawTransitions(f) +
+          drawJoins(f) +
+          drawSteps(f) +
+          (opts && opts.nodes ? drawNodes(f) : '')
+        );
       },
     };
   }
@@ -791,8 +1271,10 @@
     const frameW = unusedLayout.w + PAD * 2;
     const frameH = HEADER_H + unusedLayout.h + BOTTOM_PAD;
     const w = Math.max(activeLayout.w, frameW);
-    const mainX = (w - activeLayout.w) / 2;
-    const frameX = (w - frameW) / 2;
+    // The active chart stays on the left edge, so a wider UNUSED section (or one appearing after
+    // a deletion) never slides it sideways; a narrower section is centred beneath it.
+    const mainX = 0;
+    const frameX = Math.max(0, (activeLayout.w - frameW) / 2);
     const frameY = activeLayout.h + SECTION_GAP;
     const h = frameY + frameH + 8;
 
@@ -813,5 +1295,5 @@
     };
   }
 
-  return { layoutSfc };
+  return { layoutSfc, gutterOf };
 });

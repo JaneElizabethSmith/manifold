@@ -53,6 +53,7 @@
   // column before. Up to this much of them does not widen the block's columns.
   const LABEL_ROOM = 100;
   const ROW_MIN_GAP = 20; // least clear space between two stacked paths
+  const FAN_LEAD = 40; // wire between the left rail and a split bar that opens the rung
   let PITCH = PITCH_MIN;
 
   const snapUp = (v, unit) => Math.ceil(v / unit - 1e-9) * unit;
@@ -86,6 +87,7 @@
       w,
       kind: 'leaf',
       anchor: w / 2,
+      term: [w / 2 - 9, w / 2 + 9],
       up: 30,
       down: 12,
       draw(x, y) {
@@ -109,6 +111,7 @@
       w,
       kind: 'leaf',
       anchor: w / 2,
+      term: [w / 2 - 22, w / 2 + 22],
       up: 16,
       down: 16,
       draw(x, y) {
@@ -132,6 +135,7 @@
       w,
       kind: 'leaf',
       anchor: w / 2,
+      term: [w / 2 - 12, w / 2 + 12],
       up: 30,
       down: 12,
       draw(x, y) {
@@ -154,6 +158,7 @@
       w,
       kind: 'leaf',
       anchor: w / 2,
+      term: [w / 2 - 20, w / 2 + 20],
       up: 30,
       down: 14,
       draw(x, y) {
@@ -177,6 +182,7 @@
       w,
       kind: 'leaf',
       anchor: w / 2,
+      term: [w / 2 - 16, w / 2 + 16],
       up: 30,
       down: 14,
       draw(x, y) {
@@ -299,12 +305,25 @@
     const byPin = {};
     scopes.forEach((sc) => {
       const i = pins.indexOf(sc.pin);
-      if (i >= 0) (byPin[i] = byPin[i] || []).push(...sc.body);
+      if (i < 0) return;
+      const row = byPin[i] || (byPin[i] = { body: [], scopes: [] });
+      row.body.push(...sc.body);
+      row.scopes.push(sc);
     });
     return Object.keys(byPin)
       .map(Number)
       .sort((a, b) => a - b)
-      .map((idx) => ({ idx, s: series(byPin[idx], false), y: 0, list: byPin[idx] }));
+      .map((idx) => {
+        const row = byPin[idx];
+        return {
+          idx,
+          s: series(row.body, false),
+          y: 0,
+          list: row.body,
+          scope: row.scopes[0],
+          lastScope: row.scopes[row.scopes.length - 1],
+        };
+      });
   }
 
   /**
@@ -433,9 +452,17 @@
         const by = y - PIN_TOP;
         const right = bx + b.w;
         let s = line(x, y, bx, y) + line(right, y, x + w, y);
+        // The wire of the rung enters the first input pin and leaves by the first output pin;
+        // these two belong to the block itself. A pin with a row of its own is not the block's:
+        // a node next to it goes into that row.
+        mark(bx, y, { l: true, el: e.line });
+        mark(right, y, { r: true, el: e.line });
         outRows.forEach((r) => {
           const rowY = y + r.y;
           const xs = right + rightZone;
+          // A SCOPE line is the insertion anchor when the row is empty, so a node can still
+          // add the first element inside that pin's SCOPE.
+          mark(right, rowY, { r: true, before: r.scope ? r.scope.line : 0 });
           if (r.aligned && ZONE) {
             s += line(right, rowY, xs, rowY) + r.rest.draw(xs, rowY);
             s += zoneCoils(r.coil, xs + r.rest.w, rowY);
@@ -447,10 +474,15 @@
           // end in a continuation square, independent of later block geometry.
           const endX = xs + r.s.w;
           if (top && lastBlock) ENDS.push({ x: endX, y: rowY });
-          else
+          else {
             s +=
               line(endX, rowY, endX + 10, rowY) +
               netSquare(endX + 10, rowY, b.n, b.outs[r.idx], 'o');
+            mark(endX + 10, rowY, {
+              l: true,
+              after: r.lastScope ? r.lastScope.line : 0,
+            }); // the square that ends the row
+          }
         });
         // Only the first function block in the rung is fed from the left power rail.
         // Side inputs on middle/last blocks, and blocks outside the top-level rung row,
@@ -465,11 +497,17 @@
           // continuation square is drawn before them.
           const bodyX = pre ? pre.cx - (r.s.anchor || 0) - prefix : x + 10;
           const logicX = bodyX + prefix;
+          mark(bx, rowY, { l: true, after: r.lastScope ? r.lastScope.line : 0 });
           if (hasRailSource) {
             s += line(RAIL, rowY, bodyX, rowY);
+            mark(RAIL, rowY, { r: true, before: r.scope ? r.scope.line : 0 });
           } else {
             s +=
               netSquare(bodyX, rowY, b.n, b.ins[r.idx], 'i') + line(bodyX + 8, rowY, logicX, rowY);
+            mark(bodyX + 8, rowY, {
+              r: true,
+              before: r.scope ? r.scope.line : 0,
+            }); // the square that starts the row
           }
           // Tell a leading BRANCH in a rail-fed input SCOPE that the real rail is already
           // present, so it can fan directly from it rather than adding a second splitter.
@@ -501,6 +539,7 @@
     return {
       w,
       anchor: w / 2,
+      term: [10, w - 10],
       up: h / 2,
       down: h / 2,
       draw(x, y) {
@@ -528,12 +567,76 @@
   /** x of the left power rail of the rung being drawn, or null when unknown (see the SCOPE input rows). */
   let RAIL = null;
 
+  // ---------- connection nodes ----------
+  //
+  // A node is a small dot in the middle of a stretch of wire between two neighbours: the left
+  // power rail, a symbol, a pin of a function block, a vertical bar where paths split or join,
+  // or the right power rail. While a rung is drawn, every such neighbour records where a wire
+  // touches it (`mark`); `nodesSvg` then puts one node in the middle of each pair of
+  // neighbours that are joined by wire. Nothing else is a node: not the neighbours themselves
+  // (symbols, pins, bars, rails, the little squares that end a pin row), and not the wire
+  // inside a symbol.
+  //
+  // A mark is { x, y, l, r, el, after, before }:
+  //   l / r   a wire arrives from the left / leaves to the right at this point
+  //   el      source line of the element whose left or right edge this is
+  //   after   (bars) the source line of the group the bar closes: a node after it goes there
+  const MARKS = [];
+  // Body elements drawn inline for a main-pin SCOPE remember that SCOPE line, so the nodes
+  // just inside the SCOPE's first/last element insert into the SCOPE body instead of next to
+  // the block. WeakMap keeps the AST source clean.
+  const SCOPE_ANCHORS = new WeakMap();
+  function anchorScopeBody(sc) {
+    const body = (sc && sc.body) || [];
+    body.forEach((child, index) => {
+      if (child && typeof child === 'object')
+        SCOPE_ANCHORS.set(child, {
+          line: sc.line,
+          first: index === 0,
+          last: index === body.length - 1,
+        });
+    });
+  }
+  let NODES = false;
+  const setNodes = (on) => {
+    NODES = !!on;
+  };
+  const mark = (x, y, props) => {
+    if (NODES) MARKS.push(Object.assign({ x, y, l: false, r: false, el: 0, after: 0 }, props));
+  };
+  /** The left and right end of an element's symbol (`term`: offsets from its x), on the wire at `y`. */
+  const markLeaf = (e, box, x, y) => {
+    if (!NODES || !box.term || !e.line || e.type === 'Split' || e.type === 'Scope') return;
+    const anchor = SCOPE_ANCHORS.get(e);
+    mark(
+      x + box.term[0],
+      y,
+      Object.assign(
+        { l: true, el: e.line },
+        anchor && anchor.first
+          ? { before: anchor.line, preferScope: true }
+          : null,
+      ),
+    );
+    mark(
+      x + box.term[1],
+      y,
+      Object.assign(
+        { r: true, el: e.line },
+        anchor && anchor.last
+          ? { after: anchor.line, preferScope: true }
+          : null,
+      ),
+    );
+  };
+
   /** The last column of the rung being drawn in the grid: { x, w, end }. Coils go there. */
   let ZONE = null;
 
   /** Call before drawing a rung. `rail` is the x of its left power rail. */
   const resetEnds = (rail) => {
     ENDS.length = 0;
+    MARKS.length = 0;
     RAIL = rail === undefined ? null : rail;
     ZONE = null;
   };
@@ -556,6 +659,71 @@
     s.fanned ? ENDS.map((e) => line(e.x, e.y, rail, e.y)).join('') : line(endX, y, rail, y);
 
   /**
+   * The connection nodes of the rung that was just drawn (call it after `railEnds`):
+   * `rung` is the source line of the RUNG, `left` / `right` the x of its power rails and `y`
+   * the height of its main wire. Returns '' unless nodes are switched on (`setNodes`).
+   */
+  function nodesSvg(s, rung, left, right, y) {
+    if (!NODES) return '';
+    const points = MARKS.slice();
+    points.push({ x: left, y, l: false, r: true, el: 0, after: 0, rail: true });
+    (s.fanned ? ENDS.map((e) => e.y) : [y]).forEach((ey) =>
+      points.push({ x: right, y: ey, l: true, r: false, el: 0, after: 0, rail: true }),
+    );
+    // One row of wire at a time. Marks at the same place (a bar drawn by a group and again by the
+    // fan that follows it, a rail drawn twice) are one point that has everything of both.
+    const rows = new Map();
+    points.forEach((p) => {
+      const key = Math.round(p.y * 10);
+      if (!rows.has(key)) rows.set(key, []);
+      const row = rows.get(key);
+      const same = row.find((q) => Math.abs(q.x - p.x) < 0.5);
+      if (!same) return row.push(Object.assign({}, p));
+      same.l = same.l || p.l;
+      same.r = same.r || p.r;
+      same.rail = same.rail || p.rail;
+      same.el = same.el || p.el;
+      same.after = same.after || p.after;
+      same.before = same.before || p.before;
+      same.preferScope = same.preferScope || p.preferScope;
+    });
+    let out = '';
+    const seen = new Set();
+    rows.forEach((row) => {
+      row.sort((a, b) => a.x - b.x);
+      for (let i = 0; i + 1 < row.length; i++) {
+        const a = row[i];
+        const b = row[i + 1];
+        // Only wire joins them: a leaves to the right, b takes it in, and there is room.
+        if (!a.r || !b.l || b.x - a.x < 12) continue;
+        // Which element the new one goes next to: after the one on the left, else before the
+        // one on the right, else after the group a bar belongs to. A rung without any element
+        // is a rung of its own.
+        let attr = null;
+        if (a.preferScope && a.after) attr = ['data-node-after', a.after];
+        else if (b.preferScope && b.before) attr = ['data-node-before', b.before];
+        else if (a.el && a.r && !a.l) attr = ['data-node-after', a.el];
+        else if (b.el && b.l && !b.r) attr = ['data-node-before', b.el];
+        else if (a.after) attr = ['data-node-after', a.after];
+        else if (a.before) attr = ['data-node-before', a.before];
+        else if (b.after) attr = ['data-node-after', b.after];
+        else if (b.before) attr = ['data-node-before', b.before];
+        else if (a.rail && b.rail && rung) attr = ['data-node-rung', rung];
+        if (!attr) continue;
+        const cx = (a.x + b.x) / 2;
+        const id = `${attr[0]}:${attr[1]}`;
+        if (seen.has(id)) continue; // one place, one node (e.g. a wire drawn twice)
+        seen.add(id);
+        out +=
+          `<g class="ld-node" ${attr[0]}="${attr[1]}">` +
+          `<circle class="ld-node-hit" cx="${cx}" cy="${a.y}" r="9"/>` +
+          `<circle class="ld-node-dot" cx="${cx}" cy="${a.y}" r="4"/></g>`;
+      }
+    });
+    return out;
+  }
+
+  /**
    * The stacking order of the paths of a fan, top to bottom. What follows the SPLITs (the tail)
    * is not a SPLIT: it carries on along the main rung line, so it stands on the main line and
    * the SPLITs drop below it. The paths are then stacked bottom-up in source order, which puts
@@ -574,17 +742,20 @@
     const items = sides.map((sp) => ({
       m: series(sp.body, top),
       range: [sp.line, sp.endLine],
+      kind: 'split',
     }));
     if (tail.length)
       items.push({
         m: series(tail, top),
         range: [tail[0].line, tail[tail.length - 1].endLine],
         multi: true,
+        kind: 'tail',
       });
     const ordered = fanOrder(items, tail.length > 0);
     const ms = ordered.map((it) => it.m);
     const ranges = ordered.map((it) => it.range);
     const multis = ordered.map((it) => !!it.multi);
+    const kinds = ordered.map((it) => it.kind);
     const w = 30 + Math.max(...ms.map((m) => m.w));
     const ys = [0];
     for (let i = 1; i < ms.length; i++) ys.push(ys[i - 1] + rowStep(ms[i - 1].down, ms[i].up));
@@ -599,13 +770,14 @@
         ms.forEach((m, i) => {
           const yy = y + ys[i];
           s +=
-            `<g class="fm" data-from="${ranges[i][0]}" data-to="${ranges[i][1]}"${multis[i] ? ' data-multi="1"' : ''}>` +
+            `<g class="fm" data-from="${ranges[i][0]}" data-to="${ranges[i][1]}" data-ld-kind="${kinds[i]}" data-ld-from="${ranges[i][0]}" data-ld-to="${ranges[i][1]}"${multis[i] ? ' data-multi="1"' : ''}>` +
             rect('fbox', x + 6, yy - m.up - 10, m.w + 30, m.up + m.down + 20, 6) +
             line(x + 14, yy, x + 30, yy) +
             m.draw(x + 30, yy) +
             circle('dot', x + 14, yy, 3) +
             circle('fhit', x + 14, yy, 9) +
             '</g>';
+          mark(x + 14, yy, { l: i === 0, r: true }); // the bar: the wire comes in on the first row
           if (top && !m.fanned) ENDS.push({ x: x + 30 + m.w, y: yy });
         });
         return s;
@@ -764,8 +936,10 @@
         if (firstSplitSourceIndex >= 0 && i > firstSplitSourceIndex) entries.push({ e, i });
         return;
       }
-      if (e.type === 'Scope') e.body.forEach((c) => entries.push({ e: c, i: -1 }));
-      else entries.push({ e, i });
+      if (e.type === 'Scope') {
+        anchorScopeBody(e);
+        e.body.forEach((c) => entries.push({ e: c, i: -1 }));
+      } else entries.push({ e, i });
     });
     const list = entries.map((x) => x.e);
     const { first: firstBlockIndex, last: lastBlockIndex } = blockEdges(list);
@@ -787,16 +961,18 @@
           from: outs[0].line,
           to: lineEnd(outs[outs.length - 1]),
           multi: true,
+          kind: 'outs',
         });
       list
         .slice(splitAt, j)
-        .forEach((sp) => raw.push({ body: sp.body, from: sp.line, to: sp.endLine }));
+        .forEach((sp) => raw.push({ body: sp.body, from: sp.line, to: sp.endLine, kind: 'split' }));
       if (tail.length)
         raw.push({
           body: tail,
           from: tail[0].line,
           to: lineEnd(tail[tail.length - 1]),
           multi: true,
+          kind: 'tail',
         });
       const paths = fanOrder(raw, tail.length > 0).map((r) => {
         const p = trailingOuts(r.body, r.body.length);
@@ -808,6 +984,7 @@
           from: r.from,
           to: r.to,
           multi: !!r.multi,
+          kind: r.kind,
           up: Math.max(rest.up, coil ? coil.up : 0),
           down: Math.max(rest.down, coil ? coil.down : 0),
         };
@@ -816,15 +993,20 @@
       for (let i = 1; i < paths.length; i++)
         ys.push(ys[i - 1] + rowStep(paths[i - 1].down, paths[i].up));
       const last = paths.length - 1;
+      const coilOnly = paths.every((p) => p.rest.w === 0);
+      // A split that opens the rung would put its bar right against the power rail, so the
+      // bar stands a little way in (a coil-only fan keeps its bar at the coil column).
+      const lead = outStart === 0 && !coilOnly ? FAN_LEAD : 0;
       fan = {
         paths,
         ys,
-        coilOnly: paths.every((p) => p.rest.w === 0),
+        coilOnly,
         pitch,
+        lead,
         // What the paths hold besides coils takes whole columns after the bar.
-        w: paths.every((p) => p.rest.w === 0)
+        w: coilOnly
           ? 16
-          : colsFor(Math.max(...paths.map((p) => p.rest.w)) + 20, pitch) * pitch,
+          : colsFor(Math.max(...paths.map((p) => p.rest.w)) + 20 + lead, pitch) * pitch,
         up: paths[0].up,
         down: ys[last] + paths[last].down,
       };
@@ -1044,8 +1226,13 @@
   }
 
   /** The fan of a grid rung: a bar at x + 14, and the paths, each ending in the last column. */
-  function drawFan(fan, x, y, mainEnd) {
+  function drawFan(fan, x0, y, mainEnd) {
     const { paths, ys, merged } = fan;
+    // The bar stands `lead` in from the start of the fan's columns; the paths are centred in
+    // what is left of them.
+    const lead = fan.lead || 0;
+    const x = x0 + lead;
+    const fanW = fan.w - lead;
     // Merged with a BRANCH group: the bar is the group's JOIN bar, at x, and is drawn by it.
     // The bar stands at x, on a column boundary (merged: it is the JOIN bar of the group).
     const start = x + 16;
@@ -1054,7 +1241,7 @@
       const yy = y + ys[i];
       // What a path holds besides its coils is centred in the columns after the bar, like the
       // cells of the main row (a path without any logic is just a wire to the coil column).
-      const restX = p.rest.w === 0 ? start : x + (fan.w - p.rest.w) / 2;
+      const restX = p.rest.w === 0 ? start : x + (fanW - p.rest.w) / 2;
       const restEnd = restX + p.rest.w;
       let end = restEnd;
       let wires;
@@ -1065,7 +1252,7 @@
         wires = line(restEnd, yy, ZONE.end, yy);
       }
       s +=
-        `<g class="fm" data-from="${p.from}" data-to="${p.to}"${p.multi ? ' data-multi="1"' : ''}>` +
+        `<g class="fm" data-from="${p.from}" data-to="${p.to}" data-ld-kind="${p.kind}" data-ld-from="${p.from}" data-ld-to="${p.to}"${p.multi ? ' data-multi="1"' : ''}>` +
         rect('fbox', x + 6, yy - p.up - 10, end - x - 6, p.up + p.down + 20, 6) +
         line(x, yy, start, yy) +
         (restX > start ? line(start, yy, restX, yy) : '') +
@@ -1074,6 +1261,9 @@
         (merged && i < fan.nb ? '' : circle('dot', x, yy, 3)) +
         circle('fhit', x, yy, 9) +
         '</g>';
+      // The bar of the fan: the wire comes in on the first row, every path leaves from it.
+      // (Merged with a group, the bar is the group's JOIN bar and the group marks it too.)
+      mark(x, yy, { l: i === 0 && !merged, r: true });
       ENDS.push({ x: ZONE.end, y: yy });
     });
     return s;
@@ -1169,26 +1359,47 @@
           s += line(x + pad, y, x + pad, y + ys[last]);
         }
         if (!mergeToParent) s += line(localBusX, y, localBusX, y + bus);
+        // A narrow grip on the convergence bar drags the whole parallel group. It sits under
+        // the branch dots and contents, so selecting an individual path still wins.
+        if (!mergeToParent)
+          s += `<rect class="ld-group-grip" data-ld-group="${g.line}" x="${
+            localBusX - 6
+          }" y="${y - 8}" width="12" height="${bus + 16}" rx="4"/>`;
         bs.forEach((b, i) => {
           const yy = y + ys[i];
+          const br = g.branches[i];
+          // The frame goes first so its transparent, pointer-active area sits behind the
+          // branch's elements: empty space and the border start a path drag, the symbols
+          // themselves keep their own editing and move-to-node drags.
+          let path =
+            `<g class="fm" data-from="${br.line}" data-to="${br.endLine}">` +
+            rect('fbox', x + pad - 8, yy - b.up - 8, inner + 16, b.up + b.down + 16, 6) +
+            (fromRail ? '' : circle('dot', x + pad, yy, 3)) +
+            circle('fhit', scopeRail ? sourceRail : fromRail ? RAIL : x + pad, yy, 8) +
+            '</g>';
           if (fromRail && i > 0) {
-            s += line(scopeRail ? sourceRail : RAIL, yy, x + pad, yy);
+            path += line(scopeRail ? sourceRail : RAIL, yy, x + pad, yy);
           }
           const mergeChild = !!(g.join && endsWithJoinedGroup(g.branches[i].body));
           const branchContext = mergeChild
             ? Object.assign({}, context || {}, { joinBusX: busX })
             : context;
-          s +=
+          path +=
             b.draw(x + pad, yy, undefined, branchContext) +
             (b.fanned || mergeChild || x + pad + b.w >= busX - 0.01
               ? ''
               : line(x + pad + b.w, yy, busX, yy));
-          const br = g.branches[i];
+          // Left end of the path: the rail itself, or the bar where the paths split. Right end:
+          // the bar where they join (the wire goes on from it on the first row only). A bar
+          // carries the group's line, so a node after the group has a place even with nothing
+          // after it.
+          if (fromRail) mark(scopeRail ? sourceRail : RAIL, yy, { r: true });
+          else mark(x + pad, yy, { l: i === 0, r: true });
+          mark(busX, yy, { l: true, r: i === 0, after: g.line });
+          // The whole path (its drawing and its frame) moves as one when branches are swapped.
           s +=
-            `<g class="fm" data-from="${br.line}" data-to="${br.endLine}">` +
-            rect('fbox', x + pad - 8, yy - b.up - 8, inner + 16, b.up + b.down + 16, 6) +
-            (fromRail ? '' : circle('dot', x + pad, yy, 3)) +
-            circle('fhit', scopeRail ? sourceRail : fromRail ? RAIL : x + pad, yy, 8) +
+            `<g class="ld-path" data-ld-kind="branch" data-ld-from="${br.line}" data-ld-to="${br.endLine}" data-ld-group="${g.line}">` +
+            path +
             '</g>';
         });
         if (g.join) {
@@ -1231,29 +1442,11 @@
 
   /** A SCOPE is a source-level connection only; its body is drawn without a frame or label. */
   function scope(sc) {
+    anchorScopeBody(sc);
     return series(sc.body);
   }
 
   /** Lays out one element and wraps its drawing so a click selects its source line. */
-  // Connection nodes: small hidden dots on the rung wire where an element can be inserted.
-  // Only drawn when the editor asks for them (`setNodes(true)`), so plain renders are unchanged.
-  let NODES = false;
-  const setNodes = (on) => {
-    NODES = !!on;
-  };
-  function nodeMarks(e, x, y, w, opts) {
-    if (!NODES || !e.line || e.type === 'Split' || e.type === 'Scope') return '';
-    const mark = (cx, attr) =>
-      `<g class="ld-node" ${attr}="${e.line}">` +
-      `<circle class="ld-node-hit" cx="${cx}" cy="${y}" r="9"/>` +
-      `<circle class="ld-node-dot" cx="${cx}" cy="${y}" r="4"/></g>`;
-    let s = '';
-    if (opts && opts.first) s += mark(x, 'data-node-before');
-    // Blocks get a node after them as well, on the wire that leaves their first output.
-    s += mark(x + w + (isBlock(e) ? 10 : 0), 'data-node-after');
-    return s;
-  }
-
   function lay(e, top, scopes, leftDown, opts) {
     const l = layoutElement(e, top, scopes, leftDown, opts);
     const drawBody = l.draw;
@@ -1261,10 +1454,13 @@
       // A function block is selected by its own outline only: the logic wired to its pins
       // (and any SCOPE rows) belongs to other source lines and stays outside the highlight.
       const box = l.hitBox ? l.hitBox(x, y) : { x, y: y - l.up, w: l.w, h: l.up + l.down };
-      return (
-        lineGroup(e.line, hit(box.x, box.y, box.w, box.h) + drawBody(x, y, x0, context)) +
-        nodeMarks(e, x, y, l.w, opts)
-      );
+      markLeaf(e, l, x, y);
+      const inner = hit(box.x, box.y, box.w, box.h) + drawBody(x, y, x0, context);
+      // The whole BRANCH group is one draggable element; the marker lets CSS show that its
+      // exposed edges and convergence bar belong to the group rather than to one path.
+      return e.type === 'BranchGroup'
+        ? `<g data-line="${e.line}" data-ld-group-block="1">${inner}</g>`
+        : lineGroup(e.line, inner);
     };
     return l;
   }
@@ -1298,6 +1494,7 @@
     gridRung,
     gridColumns,
     railEnds,
+    nodesSvg,
     resetEnds,
     setTypes,
     setNodes,
