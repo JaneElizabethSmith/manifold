@@ -29,6 +29,31 @@
     return at;
   }
 
+  /**
+   * Moves `list[from]` to index `to`, the dragged element's final position: the elements
+   * between the two slide one place to make room. This is the arrangement the visual
+   * displacement() shows, for a drag in either direction.
+   */
+  function moveTo(list, from, to) {
+    if (from === to) return to;
+    const [item] = list.splice(from, 1);
+    list.splice(to, 0, item);
+    return to;
+  }
+
+  /**
+   * The AST edit for a block drag: the block whose keyword is on `draggedLine` takes the slot
+   * of the block on `targetLine`. Both are top-level items, so their source lines identify
+   * them; the elements in between keep their order.
+   */
+  function planBlockMove(ast, draggedLine, targetLine) {
+    const item = ast.items.find((it) => it.line === draggedLine);
+    const targetItem = ast.items.find((it) => it.line === targetLine);
+    if (!item || !targetItem || item === targetItem) return false;
+    moveTo(ast.items, ast.items.indexOf(item), ast.items.indexOf(targetItem));
+    return true;
+  }
+
   /** A map of key -> rectangle for a set of drawn elements. */
   function rectMapOf(nodes, keyFn) {
     const map = new Map();
@@ -462,12 +487,7 @@
       const lines = blocks.map((b) => Number(b.frame.getAttribute('data-block-line')));
       const draggedLine = lines[from];
       if (draggedLine === undefined) return;
-      ed.rewrite((ast) => {
-        const item = ast.items.find((it) => it.line === draggedLine);
-        const beforeItem = target < lines.length ? ast.items.find((it) => it.line === lines[target]) : null;
-        if (!item || (target < lines.length && !beforeItem)) return false;
-        moveBefore(ast.items, ast.items.indexOf(item), beforeItem ? ast.items.indexOf(beforeItem) : null);
-      });
+      ed.rewrite((ast) => planBlockMove(ast, draggedLine, lines[target]));
     }
 
     /** Moves the dragged TYPE item to the target card's slot and redraws. */
@@ -482,7 +502,7 @@
       if (fromItem < 0 || targetItem < 0 || fromItem === targetItem) return;
       const declarationFile = root.IEC && root.IEC.declarationFile;
       const result = declarationFile.tryChange(ed.els.src.value, root.IL, (ast) => {
-        moveBefore(ast.items, fromItem, targetItem);
+        moveTo(ast.items, fromItem, targetItem);
       });
       if (result.error) return ed.note(result.error);
       ed.els.src.value = result.text;
@@ -664,7 +684,7 @@
     return { moveBefore, insertionIndex, siblingKey };
   }
 
-  const api = { install, moveBefore, insertionIndex, siblingKey, nearestCenter, nearestCenterY, displacement };
+  const api = { install, moveBefore, moveTo, planBlockMove, insertionIndex, siblingKey, nearestCenter, nearestCenterY, displacement };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else (root.IEC = root.IEC || {}).reorder = api;
 })(typeof self !== 'undefined' ? self : this);

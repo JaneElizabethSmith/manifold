@@ -54,3 +54,58 @@ const b2 = displacement(blocks, 2, 0);
 assert.strictEqual(b2[0].dy, 140 - 0);
 assert.strictEqual(b2[1].dy, 220 - 140);
 console.log('reorder block displacement: ok');
+
+const IL = require('../js/il.js');
+const { moveTo, planBlockMove } = require('../js/editor/reorder.js');
+
+// Dropping an element into a slot puts it AT that slot, in both directions. The old
+// "insert before the target" rule did nothing for a downward drag (the reported bug).
+const m1 = ['a', 'b', 'c', 'd'];
+assert.strictEqual(moveTo(m1, 0, 1), 1);
+assert.deepStrictEqual(m1, ['b', 'a', 'c', 'd']);
+const m2 = ['a', 'b', 'c', 'd'];
+assert.strictEqual(moveTo(m2, 3, 1), 1);
+assert.deepStrictEqual(m2, ['a', 'd', 'b', 'c']);
+const m3 = ['a', 'b', 'c', 'd'];
+moveTo(m3, 1, 1);
+assert.deepStrictEqual(m3, ['a', 'b', 'c', 'd']);
+console.log('reorder moveTo: ok');
+
+// The block drag commit, checked against a real program. This is the variable-highlight.ld
+// case: dragging the first rung down onto the second must swap them.
+const source =
+  'VAR\n\tx : bool;\nEND_VAR;\n' +
+  'RUNG a\n\tXIC x;\nEND_RUNG;\n' +
+  'RUNG b\n\tXIC x;\nEND_RUNG;\n' +
+  'RUNG c\n\tXIC x;\nEND_RUNG;\n';
+const rungLines = (ast) => ast.items.filter((it) => it.type === 'Rung').map((it) => it.line);
+const rungNames = (ast) => ast.items.filter((it) => it.type === 'Rung').map((it) => it.name);
+
+// drag the first rung down onto the second
+{
+  const ast = IL.parse(source);
+  const [a, b] = rungLines(ast);
+  assert.strictEqual(planBlockMove(ast, a, b), true);
+  assert.deepStrictEqual(rungNames(ast), ['b', 'a', 'c']);
+}
+// drag the last rung up to the first
+{
+  const ast = IL.parse(source);
+  const lines = rungLines(ast);
+  planBlockMove(ast, lines[2], lines[0]);
+  assert.deepStrictEqual(rungNames(ast), ['c', 'a', 'b']);
+}
+// drag the first rung to the end
+{
+  const ast = IL.parse(source);
+  const lines = rungLines(ast);
+  planBlockMove(ast, lines[0], lines[2]);
+  assert.deepStrictEqual(rungNames(ast), ['b', 'c', 'a']);
+}
+// an unknown line changes nothing
+{
+  const ast = IL.parse(source);
+  assert.strictEqual(planBlockMove(ast, 9999, rungLines(ast)[0]), false);
+  assert.deepStrictEqual(rungNames(ast), ['a', 'b', 'c']);
+}
+console.log('reorder block move: ok');
