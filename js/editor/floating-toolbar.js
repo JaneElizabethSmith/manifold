@@ -132,6 +132,24 @@
     return true;
   }
 
+  /**
+   * The per-bundle adapter command, worded for the wire that is selected: a wire of an expanded
+   * bundle (`bundleWire` false) offers to collapse it again; the collapsed plug/socket wire
+   * (`bundleWire` true) offers to expand it. The action itself is the hidden button either way.
+   */
+  function adapterToggleItem(selected) {
+    const collapsing = !!(selected && selected.bundle !== undefined && !selected.bundleWire);
+    return {
+      label: (collapsing ? 'Collapse' : 'Expand') + ' selected adapter',
+      click: '#hdAdapterExpandOne',
+    };
+  }
+
+  /** Whether the add-element menu should offer the ECC `Chart` items for this holon block. */
+  function showsEccItems(block) {
+    return !!block && block.type === 'BasicBlock';
+  }
+
   function install(doc, ed) {
     const els = ed.els;
     const $ = (id) => doc.getElementById(id);
@@ -268,11 +286,16 @@
         optionsOf('hdEventBlockType').forEach((o) =>
           items.push({ label: o.text, group: 'Event function blocks', hint: 'Predefined IEC 61499 event function block', set: { hdEventBlockType: o.value }, click: '#hdEventBlockAdd', inputs: [text('hdEventBlockName', 'instance name')] }),
         );
-        items.push(
-          { label: 'State', group: 'Chart (ECC)', click: '#eccAddStep', inputs: [text('eccStepName', 'state name'), { id: 'eccInitial', kind: 'check', label: 'initial' }] },
-          { label: 'Transition', group: 'Chart (ECC)', click: '#eccAddTransition', inputs: [sel('eccTarget', { label: 'to' }), text('eccCondition', 'condition')], needs: 'Select a state first.' },
-          { label: 'Action', group: 'Chart (ECC)', click: '#eccAddAction', inputs: [text('eccAlgorithm', 'algorithm'), text('eccEvents', 'output events')], needs: 'Select a state first.' },
-        );
+        // The ECC chart belongs to a BASIC block; a COMPOSITE (or SERVICE) block has none to add to.
+        const hdAst = ed.tryParse ? ed.tryParse() : null;
+        const hdBlock = hdAst && IEC.hdEdit && IEC.hdEdit.blockOf(hdAst);
+        if (showsEccItems(hdBlock)) {
+          items.push(
+            { label: 'State', group: 'Chart (ECC)', click: '#eccAddStep', inputs: [text('eccStepName', 'state name'), { id: 'eccInitial', kind: 'check', label: 'initial' }] },
+            { label: 'Transition', group: 'Chart (ECC)', click: '#eccAddTransition', inputs: [sel('eccTarget', { label: 'to' }), text('eccCondition', 'condition')], needs: 'Select a state first.' },
+            { label: 'Action', group: 'Chart (ECC)', click: '#eccAddAction', inputs: [text('eccAlgorithm', 'algorithm'), text('eccEvents', 'output events')], needs: 'Select a state first.' },
+          );
+        }
       } else if (m === 'proj') {
         optionsOf('projKind').forEach((o) =>
           items.push({ label: o.text, group: 'Add', set: { projKind: o.value }, click: '#projAdd', inputs: [text('projName', 'name'), text('projArg', 'target / argument', { optional: true })] }),
@@ -339,8 +362,7 @@
           { label: 'PORTS \u2192 VAR', click: '#hdConnectPortToVar' },
           { label: 'Bundle as adapter', click: '#hdBundleCreate' },
           { label: 'Ungroup bundle', click: '#hdBundleUngroup' },
-          { label: 'Expand / collapse adapters', click: '#hdAdapterExpandAll' },
-          { label: 'Expand selected adapter', click: '#hdAdapterExpandOne' },
+          adapterToggleItem(ed.hd && ed.hd.selectedWire ? ed.hd.selectedWire() : null),
           { label: 'Reset wire route', click: '#hdRouteReset' },
           { label: 'Reset layout', click: '#hdResetLayout' },
         ]);
@@ -760,9 +782,8 @@
     optionButton('nodes', 'nodes', 'Show / hide the connection nodes of the rungs (hold Ctrl to show them)', () => {
       if (ed.nodes) ed.nodes.toggle();
     });
-    optionButton('adapters', 'adapters', 'Expand / collapse adapters (the selected one, else all)', () => {
-      if (enabled('#hdAdapterExpandOne')) $('hdAdapterExpandOne').click();
-      else $('hdAdapterExpandAll').click();
+    optionButton('adapters', 'adapters', 'Expand / collapse all adapters', () => {
+      $('hdAdapterExpandAll').click();
     });
     optionButton('bundle', 'bundle', 'Bundle the Ctrl+clicked wires as an adapter', () => {
       if (!enabled('#hdBundleCreate')) return ed.note('Ctrl+click two or more wires between the same blocks first.');
@@ -1867,7 +1888,7 @@
     return ed.floating;
   }
 
-  const api = { install, applyBlockType, applyScope, LADDER_BLOCK_TYPES };
+  const api = { install, applyBlockType, applyScope, adapterToggleItem, showsEccItems, LADDER_BLOCK_TYPES };
   if (typeof module === 'object' && module.exports) module.exports = api;
   else (root.IEC = root.IEC || {}).floatingToolbar = api;
 })(typeof self !== 'undefined' ? self : this);

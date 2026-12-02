@@ -235,8 +235,11 @@ test('the expanded reverse event wire routes above both blocks and exposes movab
   const points = wireGroup[2].split(' ').map((point) => point.split(',').map(Number));
   const allObstacles = JSON.parse(r.out.match(/data-obstacles="([^"]+)"/)[1].replace(/&quot;/g, '"'));
   const obstacles = allObstacles.filter((obstacle) => obstacle.kind === 'block');
-  assert.strictEqual(allObstacles.filter((obstacle) => obstacle.kind === 'boundary').length, 4,
-    'wire handles are constrained by all four sides of the outer outline');
+  assert.strictEqual(
+    allObstacles.filter((obstacle) => obstacle.kind === 'boundary').length,
+    6,
+    'wire handles are constrained by the four outline sides and the two neck shoulders',
+  );
   const highestBlock = Math.min(...obstacles.map((obstacle) => obstacle.top));
   assert.ok(
     Math.min(...points.map((point) => point[1])) < highestBlock,
@@ -368,6 +371,64 @@ test('ctrl-click multi-selects wires in the holon editor and bundles them; ctrl 
   assert.match(hd, /hdBundles\.createFromWires\(layoutDocument, block, wireSet\.map/);
   assert.match(hd, /function insertWireBend\(event\) \{\s*if \(!isHd\(\) \|\| connectOn\) return;\s*\/\/[^\n]*\s*if \(event\.ctrlKey \|\| event\.metaKey\) return;/);
   assert.match(fbd, /view\.addEventListener\('dblclick', \(event\) => \{\s*\/\/[^\n]*\s*if \(event\.ctrlKey \|\| event\.metaKey\) return;/);
+});
+
+test('the global adapter expand/collapse lives only in the view options, not the command menus', () => {
+  const ft = fs.readFileSync(path.join(__dirname, '..', 'js/editor/floating-toolbar.js'), 'utf8');
+  // The right-click context menu and the "More" popover share moreItems(): neither carries
+  // the global toggle any more; the per-bundle action stays, worded for the selected wire.
+  assert.doesNotMatch(ft, /label: 'Expand \/ collapse adapters'/);
+  assert.match(ft, /adapterToggleItem\(ed\.hd && ed\.hd\.selectedWire \? ed\.hd\.selectedWire\(\) : null\)/);
+  // The bottom-left view option is purely global: it always expands or collapses every bundle.
+  assert.match(ft, /optionButton\('adapters', 'adapters', 'Expand \/ collapse all adapters', \(\) => \{\s*\$\('hdAdapterExpandAll'\)\.click\(\);/);
+  assert.doesNotMatch(ft, /enabled\('#hdAdapterExpandOne'\)/);
+});
+
+test('the adapter command is worded for the selected wire', () => {
+  const { adapterToggleItem } = require(path.join(__dirname, '..', 'js/editor/floating-toolbar.js'));
+  // no bundle selected, or the collapsed plug/socket wire: offer to expand
+  assert.deepStrictEqual(adapterToggleItem(null), {
+    label: 'Expand selected adapter',
+    click: '#hdAdapterExpandOne',
+  });
+  assert.strictEqual(adapterToggleItem({ bundle: 0, bundleWire: true }).label, 'Expand selected adapter');
+  assert.strictEqual(adapterToggleItem({ key: 'x.a->y.b' }).label, 'Expand selected adapter');
+  // a wire of an expanded bundle: offer to collapse the whole bundle again
+  assert.strictEqual(adapterToggleItem({ bundle: 0, bundleWire: false }).label, 'Collapse selected adapter');
+  assert.strictEqual(adapterToggleItem({ bundle: 2, bundleWire: false }).click, '#hdAdapterExpandOne');
+});
+
+test('a wire from a border pin is routed inside the stepped outline, not along its neck', () => {
+  const block = IL.parse(
+    'COMPOSITE c\n' +
+      '\tEVENT_INPUT\n\t\te : call;\n\tEND_EVENT;\n' +
+      '\tVAR\n\t\tb : holon_block_basic;\n\tEND_VAR;\n' +
+      '\tCONNECT FROM self.e TO b.client_request_event;\n' +
+      'END_COMPOSITE;\n',
+  ).items[0];
+  const r = H.renderHolon(block, { resolveBlock: resolve });
+  const ox = Number(r.out.match(/data-origin-x="(\d+)"/)[1]);
+  const at = r.out.indexOf('data-wire="self.e-');
+  const points = JSON.parse(
+    r.out.slice(at, at + 2000).match(/data-points="([^"]*)"/)[1].replace(/&quot;/g, '"'),
+  );
+  // It leaves the border pin, then its vertical run must be inside the block's neck (NOTCH = 34),
+  // never in the shoulder beside the step.
+  assert.strictEqual(points[0].x, ox + 6, 'the wire starts at the border pin');
+  assert.ok(
+    points[1].x >= ox + 34,
+    `the vertical run (x=${points[1].x}) stays inside the neck (>= ${ox + 34})`,
+  );
+  assert.strictEqual(points[1].x, points[2].x, 'the run is vertical');
+});
+
+test('the Chart (ECC) add items are offered for a BASIC block only', () => {
+  const { showsEccItems } = require(path.join(__dirname, '..', 'js/editor/floating-toolbar.js'));
+  assert.strictEqual(showsEccItems({ type: 'BasicBlock' }), true, 'a BASIC block has an ECC');
+  assert.strictEqual(showsEccItems({ type: 'CompositeBlock' }), false);
+  assert.strictEqual(showsEccItems({ type: 'ServiceBlock' }), false);
+  assert.strictEqual(showsEccItems(null), false);
+  assert.strictEqual(showsEccItems(undefined), false);
 });
 
 console.log(passed + ' adapter bundle tests passed');

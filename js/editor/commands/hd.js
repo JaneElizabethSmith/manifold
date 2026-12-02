@@ -1094,6 +1094,8 @@
       setPlacement,
       outlineInfo,
       setOutline,
+      /** The wire or adapter bundle selected in the drawing, or null. */
+      selectedWire: () => (lastWire ? Object.assign({}, lastWire) : null),
     };
   }
 

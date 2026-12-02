@@ -670,6 +670,31 @@
     return depth;
   }
 
+  /**
+   * Moves the vertical segment of a forward route out of a partial boundary wall: the stepped
+   * neck of a COMPOSITE outline leaves a shoulder on each side, and a border-pin wire would
+   * otherwise run along the outside of the step. Only `boundary` obstacles are considered, so
+   * the caller's own block layout is not disturbed.
+   */
+  function clearPartialWalls(x, y0, y1, obstacles, bounds) {
+    if (!Array.isArray(obstacles)) return x;
+    const lo = Math.min(y0, y1);
+    const hi = Math.max(y0, y1);
+    const hits = obstacles.filter(
+      (o) => o.kind === 'boundary' && x > o.left && x < o.right && lo < o.bottom && hi > o.top,
+    );
+    if (!hits.length) return x;
+    const options = [];
+    hits.forEach((o) => {
+      if (o.left - 6 >= bounds.left + 6) options.push(Math.round(o.left - 6));
+      if (o.right + 6 <= bounds.right - 6) options.push(Math.round(o.right + 6));
+    });
+    if (!options.length) return x;
+    return options.reduce((best, candidate) =>
+      Math.abs(candidate - x) < Math.abs(best - x) ? candidate : best,
+    );
+  }
+
   // `lane` offsets forward routes between the same columns. Manual bends are local to the
   // composite drawing; live pin coordinates always win.
   function route(a, b, lane, bends, origin, obstacles, bounds) {
@@ -683,7 +708,8 @@
     const dx = b.x - a.x;
     if (dx >= 24) {
       const mid = Math.round(a.x + dx / 2 + lane * 9);
-      return [{ x: a.x, y: a.y }, { x: mid, y: a.y }, { x: mid, y: b.y }, { x: b.x, y: b.y }];
+      const at = clearPartialWalls(mid, a.y, b.y, obstacles, bounds);
+      return [{ x: a.x, y: a.y }, { x: at, y: a.y }, { x: at, y: b.y }, { x: b.x, y: b.y }];
     }
     // A feedback or backwards wire leaves to the right and enters from the left. Event
     // connections take the upper corridor; data connections keep the lower corridor. Use
@@ -694,7 +720,10 @@
     if (a.kind === 'event') {
       const highestBlock = Array.isArray(obstacles)
         ? obstacles.reduce(
-            (top, obstacle) => Math.min(top, obstacle.top === undefined ? Infinity : obstacle.top),
+            (top, obstacle) =>
+              obstacle.kind === 'boundary'
+                ? top
+                : Math.min(top, obstacle.top === undefined ? Infinity : obstacle.top),
             Infinity,
           )
         : Infinity;
@@ -710,7 +739,11 @@
       ];
     }
     const lowestBlock = Array.isArray(obstacles)
-      ? obstacles.reduce((bottom, obstacle) => Math.max(bottom, obstacle.bottom || 0), 0)
+      ? obstacles.reduce(
+          (bottom, obstacle) =>
+            obstacle.kind === 'boundary' ? bottom : Math.max(bottom, obstacle.bottom || 0),
+          0,
+        )
       : 0;
     const ym = Math.min(bounds.bottom - 16, Math.max(Math.max(a.y, b.y) + 3 * ROW, lowestBlock + 16));
     return [
@@ -1007,6 +1040,22 @@
         bottom: bounds.bottom + wall,
         kind: 'boundary',
       },
+      // The stepped neck leaves a shoulder on each side of the outline. Without these, a
+      // forward route's vertical segment can sit just outside the step (see clearPartialWalls).
+      {
+        left: bounds.left - wall,
+        top: bounds.top + topH,
+        right: bounds.left + NOTCH,
+        bottom: bounds.top + topH + NECK_H,
+        kind: 'boundary',
+      },
+      {
+        left: bounds.right - NOTCH,
+        top: bounds.top + topH,
+        right: bounds.right + wall,
+        bottom: bounds.top + topH + NECK_H,
+        kind: 'boundary',
+      },
     ];
     const routeObstacles = obstacles.concat(boundaryObstacles);
     /**
@@ -1024,7 +1073,7 @@
         ((lanes[laneKey] - 1) % 5) - 2,
         saved && saved.bends,
         { x: ox, y: oy },
-        obstacles,
+        routeObstacles,
         bounds,
       );
       routes.push({ key: w.key, points: pts, kind: w.kind, line: w.line, from: w.from, to: w.to });
