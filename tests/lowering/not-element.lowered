@@ -1,0 +1,10 @@
+{
+inputs: [req_a:bool, req_b:bool],
+outputs: [lamp_a:bool, lamp_b:bool, accepted:bool, rejected:bool],
+operations: [
+? (req_a) : (lamp_a)
+? (req_b) : (lamp_b)
+? (req_a | req_b) : (accepted)
+? (!(req_a | req_b)) : (rejected)
+]
+}
