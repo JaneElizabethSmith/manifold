@@ -530,6 +530,7 @@
 
     function clickVariable(name, direction, diagramName) {
       if (diagramName) activeDiagramName = diagramName;
+      selectVariableRow(name, direction, diagramName);
       const ast = ed.tryParse();
       const pinDiagram = sel.pin && ast && diagramForBlock(ast, sel.pin.b);
       if (diagramName && sel.pin && (!pinDiagram || pinDiagram.name !== diagramName)) sel.pin = null;
@@ -541,14 +542,10 @@
       pendingVariable = { name, direction, diagram: diagramName || null };
       ed.info(
         direction === 'input'
-          ? `Variable ${name} selected: click a block input pin to connect it`
-          : `Variable ${name} selected: click a block output pin to assign it`,
+          ? `Variable ${name} selected: click a block input pin to connect it, or press Del to delete it`
+          : `Variable ${name} selected: click a block output pin to assign it, or press Del to delete it`,
       );
       return true;
-    }
-
-    function dialogWindow() {
-      return els.view && els.view.ownerDocument && els.view.ownerDocument.defaultView;
     }
 
     /** The data types offered as one-click choices in the Add variable dialog. */
@@ -663,28 +660,89 @@
       });
     }
 
-    function renameVariableFromColumn(oldName, diagramName) {
-      const win = dialogWindow();
-      if (!win || typeof win.prompt !== 'function') return;
-      const requested = win.prompt(`Rename variable ${oldName} to:`, oldName);
-      if (requested === null) return;
-      const newName = requested.trim();
-      if (newName === oldName) return;
-      const ast = ed.tryParse();
-      if (!ast) return ed.note(validation.MESSAGES.fixText);
-      if (!IDENT.test(newName)) return ed.note(validation.MESSAGES.identOnly);
-      if (q.isDeclared(ast, newName)) return ed.note('That variable name is already declared');
-      activeDiagramName = diagramName || activeDiagramName;
-      pendingVariable = null;
-      layoutDocument = layoutMeta.renameVariable(layoutDocument, oldName, newName);
-      const changed = ed.rewrite((next) => edit.renameAll(next, oldName, newName));
-      if (changed) ed.info(`Renamed ${oldName} to ${newName}`);
-      return changed;
+    /** Highlight the variable row and focus it so Delete acts on that variable. */
+    function selectVariableRow(name, direction, diagramName) {
+      clearVariableSelection();
+      if (!view || typeof view.querySelectorAll !== 'function') return;
+      const row = Array.from(view.querySelectorAll('.fbd-variable-row')).find(
+        (candidate) =>
+          candidate.getAttribute('data-variable') === name &&
+          candidate.getAttribute('data-direction') === direction &&
+          (!diagramName || candidate.getAttribute('data-diagram') === diagramName),
+      );
+      if (!row) return;
+      if (row.classList) row.classList.add('sel');
+      if (typeof row.focus === 'function') {
+        try {
+          row.focus({ preventScroll: true });
+        } catch (error) {
+          row.focus();
+        }
+      }
     }
 
+    function clearVariableSelection() {
+      if (!view || typeof view.querySelectorAll !== 'function') return;
+      view.querySelectorAll('.fbd-variable-row.sel').forEach((row) => {
+        if (row.classList) row.classList.remove('sel');
+      });
+    }
+
+    /**
+     * Rename a variable in its VAR_INPUT/VAR_OUTPUT column with the in-app dialog. The old
+     * name is accepted so an unchanged value is harmless; every other name is checked
+     * against the latest parsed source.
+     */
+    function renameVariableFromColumn(oldName, diagramName, anchor, direction) {
+      const doc = els.view && els.view.ownerDocument;
+      if (!dialogUi || !doc || typeof doc.createElement !== 'function') return Promise.resolve(false);
+      const isInput = direction === 'input';
+      const checkName = (value) => {
+        if (!value) return 'Enter a name for the variable';
+        if (value === oldName) return '';
+        if (!IDENT.test(value)) return validation.MESSAGES.identOnly;
+        const latest = ed.tryParse();
+        if (!latest) return validation.MESSAGES.fixText;
+        if (q.isDeclared(latest, value)) return 'That variable name is already declared';
+        return '';
+      };
+      return dialogUi
+        .open(doc, {
+          anchor,
+          title: isInput ? 'Rename input variable' : 'Rename output variable',
+          subtitle: 'The new name is written back to the VAR block and all of its uses.',
+          badge: isInput ? 'VAR_INPUT' : 'VAR_OUTPUT',
+          tone: isInput ? 'input' : 'output',
+          confirmLabel: 'Rename',
+          fields: [
+            {
+              id: 'name',
+              label: 'Name',
+              value: oldName,
+              placeholder: 'variable name',
+              help: 'Letters, digits and _ only. Must stay unique in this file.',
+              validate: checkName,
+            },
+          ],
+        })
+        .then((values) => {
+          if (!values) return false;
+          const newName = values.name;
+          if (newName === oldName) return false;
+          const error = checkName(newName);
+          if (error) return ed.note(error);
+          activeDiagramName = diagramName || activeDiagramName;
+          pendingVariable = null;
+          layoutDocument = layoutMeta.renameVariable(layoutDocument, oldName, newName);
+          const changed = ed.rewrite((next) => edit.renameAll(next, oldName, newName));
+          if (changed) ed.info(`Renamed ${oldName} to ${newName}`);
+          return changed;
+        });
+    }
+
+    /** Delete a variable from its column and remove its FBD connections and assignments. */
     function deleteVariableFromColumn(name, diagramName) {
-      const win = dialogWindow();
-      if (!win || typeof win.confirm !== 'function' || !win.confirm(`Delete ${name} and remove its FBD connections and assignments?`)) return;
+      clearVariableSelection();
       activeDiagramName = diagramName || activeDiagramName;
       pendingVariable = null;
       const changed = ed.rewrite((ast) => edit.removeVariable(ast, name));
@@ -2030,6 +2088,16 @@
       });
 
       view.addEventListener('keydown', (event) => {
+        const variableRow = event.target.closest && event.target.closest('.fbd-variable-row');
+        if (variableRow && event.key === 'Delete') {
+          event.preventDefault();
+          event.stopPropagation();
+          deleteVariableFromColumn(
+            variableRow.getAttribute('data-variable'),
+            variableRow.getAttribute('data-diagram'),
+          );
+          return;
+        }
         const columnHandle = event.target.closest && event.target.closest('.fbd-variable-column-handle');
         if (columnHandle && (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'Home' || event.key === 'End')) {
           event.preventDefault();
@@ -2076,20 +2144,28 @@
           index, index + (event.key === 'ArrowUp' ? -1 : 1),
         );
       });
+      // Clicking anywhere except a variable row drops the row highlight; a row that is
+      // highlighted and focused can be deleted with Del.
+      view.addEventListener(
+        'pointerdown',
+        (event) => {
+          if (!(event.target.closest && event.target.closest('.fbd-variable-row')))
+            clearVariableSelection();
+        },
+        true,
+      );
       view.addEventListener('dblclick', (event) => {
         if (event.target.closest && event.target.closest('.fbd-variable-move')) return;
         const row = event.target.closest && event.target.closest('.fbd-variable-row');
         if (!row) return;
         event.preventDefault();
         event.stopPropagation();
-        renameVariableFromColumn(row.getAttribute('data-variable'), row.getAttribute('data-diagram'));
-      });
-      view.addEventListener('contextmenu', (event) => {
-        if (event.target.closest && event.target.closest('.fbd-variable-move')) return;
-        const row = event.target.closest && event.target.closest('.fbd-variable-row');
-        if (!row) return;
-        event.preventDefault();
-        deleteVariableFromColumn(row.getAttribute('data-variable'), row.getAttribute('data-diagram'));
+        renameVariableFromColumn(
+          row.getAttribute('data-variable'),
+          row.getAttribute('data-diagram'),
+          row,
+          row.getAttribute('data-direction'),
+        );
       });
 
     }

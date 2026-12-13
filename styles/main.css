@@ -795,11 +795,16 @@ svg .fbd-variable-add:focus .fbd-variable-add-bg {
   fill-opacity: 0.12;
 }
 svg .fbd-variable-row:hover .fbd-variable-row-bg,
-svg .fbd-variable-row:focus .fbd-variable-row-bg {
+svg .fbd-variable-row:focus .fbd-variable-row-bg,
+svg .fbd-variable-row.sel .fbd-variable-row-bg {
   stroke: var(--accent);
   stroke-width: 1.5;
   fill: var(--accent);
   fill-opacity: 0.08;
+}
+svg .fbd-variable-row.sel .fbd-variable-row-bg {
+  fill-opacity: 0.14;
+  stroke-width: 1.8;
 }
 svg .fbd-variable-wire {
   stroke: var(--wire);

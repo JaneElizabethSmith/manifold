@@ -124,6 +124,6 @@ Questions to settle:
 
 ------------------------------------------------------------------------------------------------------------------------------------------
 
-7. FBD variable rename and delete: move off browser dialogs
+7. FBD variable rename and delete — implemented
 
-Renaming a variable (double-click) and deleting it (right-click) in the FBD VAR_INPUT / VAR_OUTPUT columns still use `window.prompt()` and `window.confirm()`. The `+` button already uses the in-app dialog (`js/editor/dialog.js`), which supports a single validated name field; rename can reuse it as is. Delete needs a confirm-only mode (a dialog with no fields), which `dialog.open` does not have yet. Add both, plus tests alongside `tests/test_dialog.js`.
+Double-clicking a variable in the FBD VAR_INPUT / VAR_OUTPUT columns now opens the in-app dialog (`js/editor/dialog.js`) with a validated name field; rename updates the declaration, its uses and the layout metadata. Clicking a variable row highlights and focuses it, and Del deletes that variable with its FBD connections and assignments. Right-click no longer deletes the entry. Covered by automated checks and verified in the browser.

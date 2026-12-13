@@ -498,6 +498,15 @@ END_RUNG;
   );
   assert.match(fbd, /startDiagramMove/, 'locked FBD blocks can be dragged to another diagram');
   assert.match(fbd, /moveFbdBlockToDiagram\(ast, d\.sourceLine, targetName\)/);
+  assert.doesNotMatch(fbd, /\.prompt\(|\.confirm\(/, 'FBD variable editing no longer uses browser dialogs');
+  assert.match(fbd, /dialogUi\s*\.open\(doc, \{[\s\S]*?Rename input variable/, 'renaming uses the in-app dialog');
+  assert.match(fbd, /event\.key === 'Delete'[\s\S]*?deleteVariableFromColumn/, 'Del deletes the highlighted variable row');
+  assert.match(fbd, /classList\.add\('sel'\)/, 'the selected variable row is highlighted');
+  assert.doesNotMatch(
+    fbd,
+    /contextmenu[\s\S]{0,600}deleteVariableFromColumn/,
+    'right-click no longer deletes a variable row',
+  );
   assert.match(css, /\.fbd-diagram-drop-target\s*\{/);
 }
 
