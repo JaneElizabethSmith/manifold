@@ -1,0 +1,15 @@
+{
+inputs: [start_pb:bool, stop_pb:bool, sensor:bool],
+states: [on_press._start_pb:bool, on_release._start_pb:bool, sensor_edges.__counted:bool, sensor_clear_edge.__counted:bool],
+outputs: [motor:bool, idle_lamp:bool, started:bool, stopped:bool, counted:bool, alarm:bool],
+operations: [
+? (start_pb & !stop_pb) : (motor)
+? (!(start_pb & !stop_pb)) : (idle_lamp)
+? (sensor) : (alarm')
+? (stop_pb) : (alarm")
+? (start_pb^on_press._start_pb) : (started)
+? (start_pb~on_release._start_pb) : (stopped)
+? ((sensor)^sensor_edges.__counted) : (counted)
+? ((sensor)~sensor_clear_edge.__counted) : (counted)
+]
+}

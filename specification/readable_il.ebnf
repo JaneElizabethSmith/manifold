@@ -272,7 +272,9 @@ cmp_op       = "=" | "<>" | ">=" | "<=" | ">" | "<" ;
    1. Names: case-sensitive; rung and step names unique. Every
       name must be declared. All variables are global. Block locals are
       reached through the instance (timer1.speed) or self.speed; a
-      bare name always means the global.
+      bare name always means the global. No source identifier may start
+      with "_": the lowered form reserves that prefix for generated state,
+      so the rule covers declarations, container names and operands alike.
    2. Types: no implicit conversion. Mixing types is an error. Conversion
       needs an explicit conversion block.
    3. Rung value: starts as true (bool). XIC loads its operand (bool or

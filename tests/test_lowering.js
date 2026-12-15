@@ -4,25 +4,25 @@
  * Each example is a golden pair: the source lives in examples/ and the agreed
  * lowered text lives in tests/lowering/. The comparisons are exact, so the
  * formatting conventions (section order, main-path-first SPLIT order, `!(...)`
- * for an explicit NOT) are part of the contract.
+ * for an explicit NOT, precedence-minimal parentheses) are part of the contract.
  */
-"use strict";
+'use strict';
 
-const assert = require("assert");
-const fs = require("fs");
-const path = require("path");
-const IL = require("../js/il.js");
-const compiler = require("../js/compiler/lower.js");
-const { readExample } = require("./example_files.js");
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const IL = require('../js/il.js');
+const compiler = require('../js/compiler/lower.js');
+const { readExample } = require('./example_files.js');
 
 let passed = 0;
 function test(name, fn) {
   try {
     fn();
     passed++;
-    console.log("ok   " + name);
+    console.log('ok   ' + name);
   } catch (e) {
-    console.log("FAIL " + name + "\n     " + e.message);
+    console.log('FAIL ' + name + '\n     ' + e.message);
     process.exitCode = 1;
   }
 }
@@ -31,88 +31,336 @@ function lowerText(text) {
   return compiler.lowerProgram(IL.parse(text));
 }
 
-const NOT_ELEMENT = path.join(__dirname, "..", "examples", "not-element.ld");
-const NOT_ELEMENT_GOLDEN = path.join(
-  __dirname,
-  "lowering",
-  "not-element.lowered",
-);
+function lowerExample(name) {
+  return compiler.lowerProgram(IL.parse(readExample(path.join(__dirname, '..', 'examples', name))));
+}
 
-test("not-element.ld matches the agreed lowered form", () => {
-  const actual = compiler.lowerProgram(IL.parse(readExample(NOT_ELEMENT)));
-  const expected = fs.readFileSync(NOT_ELEMENT_GOLDEN, "utf8");
+function operationsOf(lowered) {
+  return lowered.split('\n').filter((line) => line.startsWith('? ') || line.includes(' <| '));
+}
+
+// ---------------------------------------------------------------- golden pairs
+
+test('not-element.ld matches the agreed lowered form', () => {
+  const actual = lowerExample('not-element.ld');
+  const expected = fs.readFileSync(path.join(__dirname, 'lowering', 'not-element.lowered'), 'utf8');
   assert.strictEqual(actual, expected);
 });
 
-test("not-element.ld omits the states section", () => {
-  const lowered = compiler.lowerProgram(IL.parse(readExample(NOT_ELEMENT)));
-  assert.ok(
-    !/^states:/m.test(lowered),
-    "states must be omitted when there is no state",
-  );
+test('not-element.ld omits the states section', () => {
+  assert.ok(!/^states:/m.test(lowerExample('not-element.ld')), 'states must be omitted when there is no state');
 });
 
-test("not-element.ld emits four operations in main-path-first order", () => {
-  const lowered = compiler.lowerProgram(IL.parse(readExample(NOT_ELEMENT)));
-  const operations = lowered
-    .split("\n")
-    .filter((line) => line.startsWith("? "));
-  assert.deepStrictEqual(operations, [
-    "? (req_a) : (lamp_a)",
-    "? (req_b) : (lamp_b)",
-    "? (req_a | req_b) : (accepted)",
-    "? (!(req_a | req_b)) : (rejected)",
+test('not-element.ld emits four operations in main-path-first order', () => {
+  assert.deepStrictEqual(operationsOf(lowerExample('not-element.ld')), [
+    '? (req_a) : (lamp_a)',
+    '? (req_b) : (lamp_b)',
+    '? (req_a | req_b) : (accepted)',
+    '? (!(req_a | req_b)) : (rejected)',
   ]);
 });
 
-test("a single contact and coil is one ternary", () => {
-  const lowered = lowerText("RUNG r\n\tXIC a;\n\tOTE y;\nEND_RUNG;\n");
-  assert.strictEqual(lowered, "{\noperations: [\n? (a) : (y)\n]\n}\n");
+test('numeric-rung.ld matches the agreed lowered form', () => {
+  const actual = lowerExample('numeric-rung.ld');
+  const expected = fs.readFileSync(path.join(__dirname, 'lowering', 'numeric-rung.lowered'), 'utf8');
+  assert.strictEqual(actual, expected);
 });
 
-test("XIO prints the minimal negation", () => {
-  const lowered = lowerText(
-    "RUNG r\n\tXIC a;\n\tXIO b;\n\tOTE y;\nEND_RUNG;\n",
+test('numeric-rung.ld folds each rung into one expression', () => {
+  assert.deepStrictEqual(operationsOf(lowerExample('numeric-rung.ld')), [
+    'output_number <| (input_number + magic_number - magic_number) * magic_number / magic_number',
+    '? ((input_number + magic_number - magic_number) * magic_number / magic_number > comparison_number) : (output_bool)',
+  ]);
+});
+
+test('numeric-rung.ld puts VAR locals in states', () => {
+  assert.ok(
+    lowerExample('numeric-rung.ld').includes('states: [magic_number:real, comparison_number:real],'),
+    lowerExample('numeric-rung.ld'),
   );
-  assert.ok(lowered.includes("? (a & !b) : (y)"), lowered);
 });
 
-test("NOT parenthesises the whole incoming value", () => {
-  const lowered = lowerText("RUNG r\n\tXIC a;\n\tNOT;\n\tOTE y;\nEND_RUNG;\n");
-  assert.ok(lowered.includes("? (!(a)) : (y)"), lowered);
+test('iec-contacts-coils.ld matches the agreed lowered form', () => {
+  const actual = lowerExample('iec-contacts-coils.ld');
+  const expected = fs.readFileSync(path.join(__dirname, 'lowering', 'iec-contacts-coils.lowered'), 'utf8');
+  assert.strictEqual(actual, expected);
 });
 
-test("BRANCH with JOIN OR folds to a single expression", () => {
-  const lowered = lowerText(
-    "RUNG r\n\tBRANCH\n\t\tXIC a;\n\tEND_BRANCH;\n\tBRANCH\n\t\tXIC b;\n\tEND_BRANCH;\n\tJOIN OR;\n\tOTE y;\nEND_RUNG;\n",
+test('iec-contacts-coils.ld emits every contact and coil form in source order', () => {
+  assert.deepStrictEqual(operationsOf(lowerExample('iec-contacts-coils.ld')), [
+    '? (start_pb & !stop_pb) : (motor)',
+    '? (!(start_pb & !stop_pb)) : (idle_lamp)',
+    "? (sensor) : (alarm')",
+    '? (stop_pb) : (alarm")',
+    '? (start_pb^on_press._start_pb) : (started)',
+    '? (start_pb~on_release._start_pb) : (stopped)',
+    '? ((sensor)^sensor_edges.__counted) : (counted)',
+    '? ((sensor)~sensor_clear_edge.__counted) : (counted)',
+  ]);
+});
+
+test('iec-contacts-coils.ld namespaces hidden state by rung', () => {
+  const lowered = lowerExample('iec-contacts-coils.ld');
+  assert.ok(
+    lowered.includes(
+      'states: [on_press._start_pb:bool, on_release._start_pb:bool, sensor_edges.__counted:bool, sensor_clear_edge.__counted:bool],',
+    ),
+    lowered,
   );
-  assert.ok(lowered.includes("? (a | b) : (y)"), lowered);
 });
 
-test("a SPLIT side path is emitted after the main path", () => {
+test('join-or.ld matches the agreed lowered form', () => {
+  const actual = lowerExample('join-or.ld');
+  const expected = fs.readFileSync(path.join(__dirname, 'lowering', 'join-or.lowered'), 'utf8');
+  assert.strictEqual(actual, expected);
+});
+
+test('join-or.ld composes branch groups in series', () => {
+  assert.deepStrictEqual(operationsOf(lowerExample('join-or.ld')), [
+    "? ((a & b | c) & d | (a & b | c) & !e) : (alarm')",
+    '? (a & b | ...) : (alarm)',
+    '? (a & b | a & c | d) : (alarm)',
+  ]);
+});
+
+test('join-or.ld omits the states section', () => {
+  assert.ok(!/^states:/m.test(lowerExample('join-or.ld')), 'states must be omitted when there is no state');
+});
+
+// ------------------------------------------------------------- simple shapes
+
+test('a single contact and coil is one ternary', () => {
+  const lowered = lowerText('RUNG r\n\tXIC a;\n\tOTE y;\nEND_RUNG;\n');
+  assert.strictEqual(lowered, '{\noperations: [\n? (a) : (y)\n]\n}\n');
+});
+
+test('XIO prints the minimal negation', () => {
+  const lowered = lowerText('RUNG r\n\tXIC a;\n\tXIO b;\n\tOTE y;\nEND_RUNG;\n');
+  assert.ok(lowered.includes('? (a & !b) : (y)'), lowered);
+});
+
+test('NOT parenthesises the whole incoming value', () => {
+  const lowered = lowerText('RUNG r\n\tXIC a;\n\tNOT;\n\tOTE y;\nEND_RUNG;\n');
+  assert.ok(lowered.includes('? (!(a)) : (y)'), lowered);
+});
+
+test('BRANCH with JOIN OR folds to a single expression', () => {
   const lowered = lowerText(
-    "RUNG r\n\tXIC a;\n\tSPLIT\n\t\tOTE side;\n\tEND_SPLIT;\n\tOTE main;\nEND_RUNG;\n",
+    'RUNG r\n\tBRANCH\n\t\tXIC a;\n\tEND_BRANCH;\n\tBRANCH\n\t\tXIC b;\n\tEND_BRANCH;\n\tJOIN OR;\n\tOTE y;\nEND_RUNG;\n',
   );
-  const operations = lowered
-    .split("\n")
-    .filter((line) => line.startsWith("? "));
-  assert.deepStrictEqual(operations, ["? (a) : (main)", "? (a) : (side)"]);
+  assert.ok(lowered.includes('? (a | b) : (y)'), lowered);
 });
 
-test("VAR declarations go to the states section", () => {
+test('a SPLIT side path is emitted after the main path', () => {
   const lowered = lowerText(
-    "VAR\n\tx : bool;\nEND_VAR;\nRUNG r\n\tXIC x;\n\tOTE y;\nEND_RUNG;\n",
+    'RUNG r\n\tXIC a;\n\tSPLIT\n\t\tOTE side;\n\tEND_SPLIT;\n\tOTE main;\nEND_RUNG;\n',
   );
-  assert.ok(lowered.includes("states: [x:bool],"), lowered);
+  assert.deepStrictEqual(operationsOf(lowered), ['? (a) : (main)', '? (a) : (side)']);
 });
 
-test("an unsupported element is rejected instead of guessed", () => {
+test('VAR declarations go to the states section', () => {
+  const lowered = lowerText('VAR\n\tx : bool;\nEND_VAR;\nRUNG r\n\tXIC x;\n\tOTE y;\nEND_RUNG;\n');
+  assert.ok(lowered.includes('states: [x:bool],'), lowered);
+});
+
+// ---------------------------------------------------------------- edge cells
+
+test('XIP and XIN on the same operand share one cell per rung', () => {
+  const lowered = lowerText(
+    'RUNG r\n\tBRANCH\n\t\tXIP a;\n\tEND_BRANCH;\n\tBRANCH\n\t\tXIN a;\n\tEND_BRANCH;\n\tJOIN OR;\n\tOTE y;\nEND_RUNG;\n',
+  );
+  assert.ok(lowered.includes('states: [r._a:bool],'), lowered);
+  assert.ok(lowered.includes('? (a^r._a | a~r._a) : (y)'), lowered);
+});
+
+test('two XIPs on the same operand share one cell', () => {
+  const lowered = lowerText(
+    'RUNG r\n\tBRANCH\n\t\tXIP a;\n\tEND_BRANCH;\n\tBRANCH\n\t\tXIP a;\n\tEND_BRANCH;\n\tJOIN OR;\n\tOTE y;\nEND_RUNG;\n',
+  );
+  assert.ok(lowered.includes('states: [r._a:bool],'), lowered);
+});
+
+test('a transition contact and a transition coil on the same target get distinct cells', () => {
+  const lowered = lowerText('RUNG r\n\tXIP x;\n\tOTE y;\n\tXIC q;\n\tOTP x;\nEND_RUNG;\n');
+  assert.ok(lowered.includes('states: [r._x:bool, r.__x:bool],'), lowered);
+  assert.ok(lowered.includes('? ((x^r._x & q)^r.__x) : (x)'), lowered);
+});
+
+test('two transition coils on the same target are numbered in source order', () => {
+  const lowered = lowerText('RUNG r\n\tXIC a;\n\tOTP x;\n\tXIC b;\n\tOTP x;\nEND_RUNG;\n');
+  assert.ok(lowered.includes('states: [r.__x:bool, r.__x_2:bool],'), lowered);
+  assert.ok(lowered.includes('? ((a)^r.__x) : (x)'), lowered);
+  assert.ok(lowered.includes('? ((a & b)^r.__x_2) : (x)'), lowered);
+});
+
+test('a dotted operand is flattened inside the rung namespace', () => {
+  const lowered = lowerText(
+    'RUNG r\n\tXIP timer1.done;\n\tOTE y;\nEND_RUNG;\nRUNG s\n\tXIC timer1.done;\n\tOTP timer1.done;\nEND_RUNG;\n',
+  );
+  assert.ok(
+    lowered.includes('states: [r._timer1_done:bool, s.__timer1_done:bool],'),
+    lowered,
+  );
+  assert.ok(lowered.includes('? (timer1.done^r._timer1_done) : (y)'), lowered);
+  assert.ok(lowered.includes('? ((timer1.done)^s.__timer1_done) : (timer1.done)'), lowered);
+});
+
+// --------------------------------------------------------- numeric lowering
+
+test('a math chain folds left to right', () => {
+  const lowered = lowerText('RUNG r\n\tNMI a;\n\tADD b;\n\tMUL c;\n\tNMO y;\nEND_RUNG;\n');
+  assert.ok(lowered.includes('y <| (a + b) * c'), lowered);
+});
+
+test('a comparison becomes the coil condition', () => {
+  const lowered = lowerText('RUNG r\n\tNMI a;\n\tGRT b;\n\tOTE y;\nEND_RUNG;\n');
+  assert.ok(lowered.includes('? (a > b) : (y)'), lowered);
+});
+
+test('a math instruction without NMI is rejected', () => {
   assert.throws(
-    () => lowerText("RUNG r\n\tXIC a;\n\tXIP b;\n\tOTE y;\nEND_RUNG;\n"),
-    (e) =>
-      e instanceof compiler.LowerError &&
-      /not supported by this compiler version/.test(e.message),
+    () => lowerText('RUNG r\n\tADD b;\n\tNMO y;\nEND_RUNG;\n'),
+    (e) => e instanceof compiler.LowerError && /needs a value from NMI/.test(e.message),
   );
 });
 
-console.log("\n" + passed + " lowering checks passed");
+test('an unsupported element is rejected instead of guessed', () => {
+  assert.throws(
+    () => lowerText('RUNG r\n\tXIC a;\n\tRISING b;\n\tOTE y;\nEND_RUNG;\n'),
+    (e) => e instanceof compiler.LowerError && /not supported by this compiler version/.test(e.message),
+  );
+});
+
+// ------------------------------------------------------- duplicate declarations
+
+test('a duplicate declaration across sections is rejected', () => {
+  assert.throws(
+    () => lowerText('VAR_INPUT\n\ta : bool;\nEND_VAR;\nVAR\n\ta : int;\nEND_VAR;\nRUNG r\n\tXIC a;\n\tOTE y;\nEND_RUNG;\n'),
+    (e) => e instanceof compiler.LowerError && /duplicate declaration 'a'/.test(e.message),
+  );
+});
+
+test('a duplicate declaration in one block is rejected', () => {
+  assert.throws(
+    () => lowerText('VAR\n\ta : bool;\n\ta : int;\nEND_VAR;\nRUNG r\n\tXIC a;\n\tOTE y;\nEND_RUNG;\n'),
+    (e) => e instanceof compiler.LowerError && /duplicate declaration 'a'/.test(e.message),
+  );
+});
+
+test('a rung name colliding with a variable is rejected', () => {
+  assert.throws(
+    () => lowerText('VAR\n\tfirst : bool;\nEND_VAR;\nRUNG first\n\tXIC first;\n\tOTE y;\nEND_RUNG;\n'),
+    (e) => e instanceof compiler.LowerError && /collides with a declared variable/.test(e.message),
+  );
+});
+
+test('duplicate rung names are rejected', () => {
+  assert.throws(
+    () => lowerText('RUNG first\n\tXIC a;\n\tOTE y;\nEND_RUNG;\nRUNG first\n\tXIC b;\n\tOTE z;\nEND_RUNG;\n'),
+    (e) => e instanceof compiler.LowerError && /duplicate rung 'first'/.test(e.message),
+  );
+});
+
+test('a source declaration starting with "_" is rejected', () => {
+  assert.throws(
+    () => lowerText('VAR\n\t_go : bool;\nEND_VAR;\nRUNG r\n\tXIC _go;\n\tOTE y;\nEND_RUNG;\n'),
+    (e) => e instanceof compiler.LowerError && /reserved for generated state/.test(e.message),
+  );
+});
+
+test('a rung name starting with "_" is rejected', () => {
+  assert.throws(
+    () => lowerText('RUNG _first\n\tXIC a;\n\tOTE y;\nEND_RUNG;\n'),
+    (e) => e instanceof compiler.LowerError && /reserved for generated state/.test(e.message),
+  );
+});
+
+test('an operand starting with "_" is rejected', () => {
+  assert.throws(
+    () => lowerText('RUNG r\n\tXIC _go;\n\tOTE y;\nEND_RUNG;\n'),
+    (e) => e instanceof compiler.LowerError && /reserved for generated state/.test(e.message),
+  );
+});
+
+test('a reserved member in a dotted operand is rejected', () => {
+  assert.throws(
+    () => lowerText('RUNG r\n\tXIC timer1._elapsed;\n\tOTE y;\nEND_RUNG;\n'),
+    (e) => e instanceof compiler.LowerError && /reserved for generated state/.test(e.message),
+  );
+});
+
+test('a reserved array index is rejected', () => {
+  assert.throws(
+    () => lowerText('RUNG r\n\tXIC arr[_i];\n\tOTE y;\nEND_RUNG;\n'),
+    (e) => e instanceof compiler.LowerError && /reserved for generated state/.test(e.message),
+  );
+});
+
+test('an underscore inside a string literal is not a reserved name', () => {
+  const lowered = lowerText("RUNG r\n\tNMI '_x';\n\tNMO y;\nEND_RUNG;\n");
+  assert.ok(lowered.includes("y <| '_x'"), lowered);
+});
+
+// -------------------------------------------------------- expression printer
+// Minimal parentheses are only safe when precedence and associativity are both
+// respected. These cases are the ones a naive printer gets wrong.
+
+const E = compiler.expr;
+const a = () => E.ref('a');
+const b = () => E.ref('b');
+const c = () => E.ref('c');
+const show = (node) => E.print(node, null, 'right');
+
+test('printer: left-associative chain stays flat', () => {
+  assert.strictEqual(show(E.binary('-', E.binary('-', a(), b()), c())), 'a - b - c');
+});
+
+test('printer: right operand at equal precedence is parenthesised', () => {
+  assert.strictEqual(show(E.binary('-', a(), E.binary('+', b(), c()))), 'a - (b + c)');
+});
+
+test('printer: multiplication groups a lower-precedence sum', () => {
+  assert.strictEqual(show(E.binary('*', E.binary('+', a(), b()), c())), '(a + b) * c');
+});
+
+test('printer: multiplication needs no parentheses inside a sum', () => {
+  assert.strictEqual(show(E.binary('+', a(), E.binary('*', b(), c()))), 'a + b * c');
+});
+
+test('printer: exponentiation is right-associative', () => {
+  assert.strictEqual(show(E.binary('**', a(), E.binary('**', b(), c()))), 'a ** b ** c');
+});
+
+test('printer: a left-nested power keeps its parentheses', () => {
+  assert.strictEqual(show(E.binary('**', E.binary('**', a(), b()), c())), '(a ** b) ** c');
+});
+
+test('printer: comparisons are non-associative', () => {
+  assert.strictEqual(show(E.compare('=', E.compare('<', a(), b()), c())), '(a < b) = c');
+});
+
+test('printer: nested unary keeps parentheses because the grammar allows one', () => {
+  assert.strictEqual(show(E.negate(E.negate(a(), false), false)), '!(!a)');
+});
+
+test('printer: explicit NOT always parenthesises', () => {
+  assert.strictEqual(show(E.negate(E.binary('+', a(), b()), true)), '!(a + b)');
+});
+
+test('printer: an atom operand is not parenthesised', () => {
+  assert.strictEqual(show(E.binary('*', a(), b())), 'a * b');
+});
+
+test('printer: an edge with a reference left side prints flat', () => {
+  assert.strictEqual(show(E.edge('^', a(), 'r._x')), 'a^r._x');
+});
+
+test('printer: an edge parenthesises a non-reference left side', () => {
+  assert.strictEqual(show(E.edge('^', E.binary('+', a(), b()), 'r._x')), '(a + b)^r._x');
+});
+
+test('printer: the empty path prints ...', () => {
+  assert.strictEqual(show(E.empty()), '...');
+});
+
+console.log('\n' + passed + ' lowering checks passed');

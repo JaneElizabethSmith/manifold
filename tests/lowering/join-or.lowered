@@ -1,0 +1,9 @@
+{
+inputs: [a:bool, b:bool, c:bool, d:bool, e:bool],
+outputs: [alarm:bool],
+operations: [
+? ((a & b | c) & d | (a & b | c) & !e) : (alarm')
+? (a & b | ...) : (alarm)
+? (a & b | a & c | d) : (alarm)
+]
+}

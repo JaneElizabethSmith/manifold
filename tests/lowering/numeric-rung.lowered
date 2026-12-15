@@ -1,0 +1,9 @@
+{
+inputs: [input_number:real],
+states: [magic_number:real, comparison_number:real],
+outputs: [output_number:real, output_bool:bool],
+operations: [
+output_number <| (input_number + magic_number - magic_number) * magic_number / magic_number
+? ((input_number + magic_number - magic_number) * magic_number / magic_number > comparison_number) : (output_bool)
+]
+}

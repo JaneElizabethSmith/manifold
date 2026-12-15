@@ -14,25 +14,86 @@ byte for byte, so formatting is part of the contract.
 5. Extend `js/compiler/lower.js` only as far as that pair requires, keeping the
    rule general for the supported subset.
 
-## Conventions fixed by `not-element.lowered`
+## Conventions fixed by the golden pairs
 
 - Section order is `inputs`, `states`, `outputs`, `operations`; a section with no
   entries is omitted, not printed empty.
+- `states` holds everything internal to the unit: `VAR` locals, the hidden
+  previous-scan values for edges, and block or step state. It is the section for
+  the values the unit carries between scans, not only for explicit state
+  machines.
+- Hidden state is namespaced by its container: `first._go`, not a global `a_p`.
 - Declarations keep the source type spelling (`bool`, not `BOOL`) and are
   comma-separated on one line.
 - A coil inside a `BRANCH` is a sink: it does not change the branch's join value.
 - `JOIN OR` folds to `|` with no temporary variable.
+- `...` is the empty path, not a `TRUE` literal: it passes the incoming value
+  through, and at the rail it is true. A bypass branch appears as a path in
+  parallel with `...`.
 - An explicit `NOT` always parenthesises its operand: `!(a)`, `!(a | b)`.
   `XIO` uses the minimal form `!a`.
 - A `SPLIT` side path is emitted after the main path, following the `SPLIT`
   example in `REFERENCE.md` (`? (a) : (led1, led2)` lists the main `led1` first).
 - Boolean coils use the short form `? (c) : (x)`, not `? (c) : (x <| c)`.
+- `NMI`...`NMO` fold into one expression; there are no accumulator temporaries.
+- Parentheses are precedence-minimal, like `x <| a + b * c` in `REFERENCE.md`.
 
-## Supported subset of the first slice
+## Names and namespaces
+
+A dotted declaration name places a member in a named container:
+
+- `first._go:bool` is the previous value of `go`, owned by rung `first`;
+- `first.__go:bool` is the previous rung condition at a transition coil on
+  `go`, owned by rung `first`;
+- `start.X:bool` is the X flag of SFC step `start`.
+
+Rules:
+
+- Container names (rungs, and later diagrams, charts, steps and loops) are
+  unique within a unit and may not also name a variable or block instance.
+- Member names are unique within their container.
+- A name without a dot is a unit-level variable.
+- Source names never contain a dot and may not start with `_`, so every dotted
+  name and every `_` member is compiler-generated. The lowerer rejects a
+  reserved name at every position: declarations, container (rung) names,
+  operands and dotted members.
+- The lowerer rejects duplicate declarations and container/variable collisions
+  instead of emitting an ambiguous form.
+
+An edge in rung `first` on `go` therefore declares `first._go`; the `_` stays
+inside the rung namespace, so it does not collide with a top-level variable.
+
+Hidden cells follow one rule per kind:
+
+- **Contacts** are keyed by operand. Every `XIP`/`XIN` on the same operand in a
+  rung shares `r._<operand>`, because they all read the same previous value.
+- **Coils** are keyed by element and use a double underscore: `r.__<target>`.
+  Two `OTP`/`OTN` elements on the same target get `r.__<target>`,
+  `r.__<target>_2`, … in source order, because each stores the rung value at its
+  own position.
+- A dotted operand is flattened with `_`, so `XIP timer1.done` declares
+  `r._timer1_done` and `OTP timer1.done` declares `r.__timer1_done`.
+
+## Why minimal parentheses are safe
+
+The lowered grammar defines precedence and associativity, so a shorter form is
+unambiguous. The printer must still respect both:
+
+- left-associative operators keep parentheses on a right operand of equal
+  precedence: `a - (b + c)`, but `a - b - c`;
+- exponentiation is right-associative: `a ** b ** c`, but `(a ** b) ** c`;
+- comparisons are non-associative: `(a < b) = c`;
+- the grammar allows one unary operator per primary, so `!(!a)` is required.
+
+`tests/test_lowering.js` has one case for each of these.
+
+## Supported subset of the current slice
 
 Declarations: `VAR_INPUT`, `VAR_OUTPUT`, `VAR`.
 Elements: `XIC`, `XIO`, `NOT`, `OTE`, `OTD`, `OTL`, `OTU`, `BRANCH`/`JOIN OR`,
 `SPLIT`.
+Numeric: `NMI`, `ADD`, `SUB`, `MUL`, `DIV`, `NMO`.
+Comparison: `EQ`, `NEQ`, `GRT`, `GEQ`, `LES`, `LEQ`.
 
 Everything else raises `LowerError` with "not supported by this compiler
 version" rather than producing a guessed result.

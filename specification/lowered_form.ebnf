@@ -13,7 +13,8 @@ lowered      = "{" , NL ,
                "}" ;
 
 decl_list    = "[" , [ decl_entry , { "," , decl_entry } ] , "]" ;
-decl_entry   = identifier , ":" , type , [ "at" , address ] , [ ":=" , literal ] ;
+decl_entry   = decl_name , ":" , type , [ "at" , address ] , [ ":=" , literal ] ;
+decl_name    = identifier , { "." , identifier } ;                    (* first.go:bool = member go of rung first *)
                                                                       (* timer1:ton := T#5s, running:step := 1, start_pb:bool at %ix0.0 *)
 address      = "%" , ( "i" | "q" | "m" ) ,                            (* lower case in the lowered form *)
                ( "*" | [ "x" | "b" | "w" | "d" | "l" ] , digits , { "." , digits } ) ;
@@ -46,8 +47,8 @@ block        = "{" , NL , { operation , NL } , "}" ;
 
 (* ---------- Expressions (lowest precedence first) ---------- *)
 
-cond_list    = always | pipe_list ;
-always       = "..." ;                                                (* always true *)
+cond_list    = empty | pipe_list ;
+empty        = "..." ;                                                (* empty path: passes the incoming value through; true at the rail *)
 pipe_list    = pipe_expr , { "," , pipe_expr } ;                      (* the LAST item is the value *)
 pipe_expr    = expr , { "|>" , qualified_name } ;                     (* feed the value into a pin; value = the pin's block result *)
 
@@ -71,6 +72,16 @@ qualified_name = ? as in readable_il.ebnf ? ;
 
 (* ====================================================================
    Notes
+   Declaration names. A dotted name such as first._go declares a member of a
+   named container: an LD rung, an FBD diagram, an SFC chart or step, or an ST
+   loop. The container name is unique within the unit and may not also name a
+   variable or block instance. Member names are unique within their container.
+   A name without a dot is a unit-level variable. Source names never contain a
+   dot and may not start with "_", so every dotted name and every "_" member is
+   compiler-generated. Hidden state uses the same rule: XIP/XIN go in rung
+   first declares first._go, a transition coil on go declares first.__go, and
+   SFC step start declares start.X, start.N, start.P and start.T.
+
    Newlines: a newline ends an operation, except
      - after a trailing ":"                 (chain continues)
      - inside ( ) and inside index [ ]      (just whitespace)
@@ -122,15 +133,22 @@ qualified_name = ? as in readable_il.ebnf ? ;
 
    Lowering of IL instructions:
      XIC a            -> a            XIO a        -> !a
-     XIP a            -> (a^a_p)      XIN a        -> (a~a_p)
+     XIP a            -> (a^r._a)     XIN a        -> (a~r._a)
      OTE x            -> ? (cond) : (x)
      OTD x            -> ? (!(cond)) : (x)
      OTL x / OTU x    -> ? (cond) : (x') / ? (cond) : (x")
-     OTP x            -> ? ((cond)^x_p) : (x)      OTN x -> ? ((cond)~x_p) : (x)
-     a_p, x_p         hidden states made by the transpiler, one per XIP/XIN/OTP/OTN;
-                      a_p holds the previous value of a, x_p the previous rung value
-                      at that coil. The runtime copies the value in at the end of
-                      every scan.
+     OTP x            -> ? ((cond)^r.__x) : (x)    OTN x -> ? ((cond)~r.__x) : (x)
+     r._a             one cell per distinct contact operand in a rung: every XIP and
+                      XIN on the same operand shares it, because it holds the
+                      previous value of that operand.
+     r.__x            one cell per OTP/OTN element: it holds the previous rung value
+                      at that coil. Two coils on the same target get r.__x,
+                      r.__x_2, ... in source order.
+                      A leading "_" marks a compiler-generated member and source
+                      names may not start with "_"; a double leading "__" marks a
+                      coil condition cell. A dotted operand is flattened with "_",
+                      so XIP timer1.done declares r._timer1_done. The runtime copies
+                      the value in at the end of every scan.
      MOV 100 then OTE reg -> ? (cond) : (reg <| 100)
      JOIN ADD         -> ( branch1 + branch2 )   (SUB, MUL, DIV likewise)
      RISING p         -> (rung value)^p     FALLING p -> (rung value)~p

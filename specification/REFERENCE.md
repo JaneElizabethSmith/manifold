@@ -529,7 +529,7 @@ total <| total + data[i]
 | `x <\| e` | Write a value, only when the condition is true |
 | `a \|> pin` | Drive a function block pin |
 | `s^prev` and `s~prev` | Rising edge and falling edge |
-| `...` | Always true |
+| `...` | Empty path: passes the incoming value through; true at the rail |
 | `a : b : c` | Chain: if, else if, else |
 | `xor mod **` | Exclusive or, modulo, power |
 | `= != > >= < <=` | Comparison |
