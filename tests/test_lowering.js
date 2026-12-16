@@ -188,6 +188,28 @@ test('split-tail-block-scope.ld emits the main tail then side paths top-to-botto
   ]);
 });
 
+test('branches-splits.ld matches the agreed lowered form', () => {
+  const actual = lowerExample('branches-splits.ld');
+  const expected = fs.readFileSync(
+    path.join(__dirname, 'lowering', 'branches-splits.lowered'),
+    'utf8',
+  );
+  assert.strictEqual(actual, expected);
+});
+
+test('branches-splits.ld folds the branch group and keeps the fan top-to-bottom', () => {
+  const lowered = lowerExample('branches-splits.ld');
+  assert.ok(lowered.includes('outputs: [motor:bool, run_lamp:bool, horn:bool, motor_ok:bool]'), lowered);
+  assert.ok(lowered.includes('timer1:ton := T#3s'), lowered);
+  assert.deepStrictEqual(operationsOf(lowered), [
+    '? ((start_pb | motor) & !stop_pb & guard_closed) : (motor)',
+    '? (motor) : (motor_ok)',
+    'timer1.PT <| T#3s',
+    '? (timer1.Q) : (horn)',
+    '? (motor) : (run_lamp)',
+  ]);
+});
+
 // ------------------------------------------------------------- blocks and SCOPE
 
 test('a block first input is always named, even at the rail', () => {

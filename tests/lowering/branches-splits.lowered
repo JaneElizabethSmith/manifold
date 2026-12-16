@@ -1,0 +1,13 @@
+{
+inputs: [start_pb:bool, stop_pb:bool, guard_closed:bool],
+states: [timer1:ton := T#3s],
+outputs: [motor:bool, run_lamp:bool, horn:bool, motor_ok:bool],
+operations: [
+? ((start_pb | motor) & !stop_pb & guard_closed) : (motor)
+? (motor) : (motor_ok)
+motor |> timer1.IN
+timer1.PT <| T#3s
+? (timer1.Q) : (horn)
+? (motor) : (run_lamp)
+]
+}

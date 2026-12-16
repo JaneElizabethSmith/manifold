@@ -12,13 +12,13 @@ the keyword tables are in `specification/REFERENCE.md`.
 
 The remaining examples are taken in this order:
 
-1. `branches-splits.ld`
-2. `scope-ladder.ld`
-3. `join-numeric.ld`
-4. `variable-highlight.ld`
+1. `scope-ladder.ld`
+2. `join-numeric.ld`
+3. `variable-highlight.ld`
 
 Locked pairs: `not-element`, `numeric-rung`, `iec-contacts-coils`, `join-or`,
-`block-pin-boundaries`, `function-blocks`, `split-tail-block-scope`.
+`block-pin-boundaries`, `function-blocks`, `split-tail-block-scope`,
+`branches-splits`.
 
 For each one:
 

@@ -11,6 +11,7 @@ PROGRAM branches_splits
 		motor : bool;
 		run_lamp : bool;
 		horn : bool;
+		motor_ok : bool;
 	END_VAR;
 
 	VAR
