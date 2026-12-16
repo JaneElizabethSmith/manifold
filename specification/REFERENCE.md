@@ -152,8 +152,8 @@ Member selection uses dot notation for both structure values and function-block 
 | BRANCH | `BRANCH`<br>`XIC start_pb;`<br>`END_BRANCH;`<br>`BRANCH`<br>`XIC motor;`<br>`END_BRANCH;`<br>`XIO stop_pb;`<br>`OTE motor;` | `? ((start_pb \| motor) & !stop_pb) : (motor)` |
 | SPLIT | `XIC a;`<br>`SPLIT`<br>`OTE led2;`<br>`END_SPLIT;`<br>`OTE led1;` | `? (a) : (led1, led2)` |
 | OTL, OTU (set and reset coils) | `XIC a;`<br>`OTL motor;`<br>`XIC b;`<br>`OTU motor;` | `? (a) : (motor')`<br>`? (b) : (motor")` |
-| TON, TOF, TP, RTO, TONR, TOFR, RTOR | `XIC start_pb;`<br>`TON timer1();`<br>`OTE lamp;` | `? (start_pb \|> timer1) : (lamp)` |
-| CTU, CTD, CTUD | `XIC pulse;`<br>`CTU c1();`<br>`OTE full;` | `? (pulse \|> c1) : (full)` |
+| TON, TOF, TP, RTO, TONR, TOFR, RTOR | `XIC start_pb;`<br>`TON timer1();`<br>`OTE lamp;` | `? (start_pb \|> timer1.IN) : (lamp)` |
+| CTU, CTD, CTUD | `XIC pulse;`<br>`CTU c1();`<br>`OTE full;` | `? (pulse \|> c1.CU) : (full)` |
 | R_TRIG, F_TRIG | `XIC a;`<br>`R_TRIG edge1();`<br>`OTE one_shot;` | `? (a \|> edge1.CLK) : (one_shot)` |
 | SR, RS | `XIC set_pb;`<br>`SR latch1(R := reset_pb);`<br>`OTE latched;` | `? (set_pb \|> latch1.S1) : (latched)` |
 | RES | `XIC clear;`<br>`RES timer1;` | `? (clear) : (timer1")` |
@@ -199,7 +199,7 @@ A diagram is a list of block calls. Wires carry values, and every block runs onc
 - The transpiler sorts blocks by their connections. Blocks that do not depend on each other keep their text order.
 - An unconnected input uses the default declared in the `.decl` file, otherwise `0` or `false`.
 - A literal is allowed on a pin and lowers to `block.pin <| literal`.
-- A bare `|>` into a block means its `.in` pin: `start_pb |> timer1` is `timer1.in`.
+- Every pin drive names its pin: `value |> block.pin`. The first input pin of a timer is `.IN`; of a counter, `.CU` (CTU/CTUD) or `.CD` (CTD); of a trigger, `.CLK`.
 - A feedback loop is legal only through a block that keeps state. The transpiler detects it and adds a comment saying which wire reads the previous scan. A loop with no stateful block is an error.
 - Inputs are printed before outputs when the editor rewrites a call.
 

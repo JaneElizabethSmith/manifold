@@ -12,15 +12,15 @@ the keyword tables are in `specification/REFERENCE.md`.
 
 The remaining examples are taken in this order:
 
-1. `block-pin-boundaries.ld`
-2. `function-blocks.ld`
-3. `split-tail-block-scope.ld`
-4. `branches-splits.ld`
-5. `scope-ladder.ld`
-6. `join-numeric.ld`
-7. `variable-highlight.ld`
+1. `function-blocks.ld`
+2. `split-tail-block-scope.ld`
+3. `branches-splits.ld`
+4. `scope-ladder.ld`
+5. `join-numeric.ld`
+6. `variable-highlight.ld`
 
-Locked pairs: `not-element`, `numeric-rung`, `iec-contacts-coils`, `join-or`.
+Locked pairs: `not-element`, `numeric-rung`, `iec-contacts-coils`, `join-or`,
+`block-pin-boundaries`.
 
 For each one:
 
@@ -51,6 +51,8 @@ For each one:
 - A `SPLIT` side path is emitted after the main path, following the `SPLIT`
   example in `REFERENCE.md` (`? (a) : (led1, led2)` lists the main `led1` first).
 - Boolean coils use the short form `? (c) : (x)`, not `? (c) : (x <| c)`.
+- Block pins are always named: `value |> first_block.CU`, `value |> timer1.IN`.
+  Bare `|>` is source sugar and is never emitted.
 - `NMI`...`NMO` fold into one expression; there are no accumulator temporaries.
 - Parentheses are precedence-minimal, like `x <| a + b * c` in `REFERENCE.md`.
 
@@ -110,8 +112,12 @@ Elements: `XIC`, `XIO`, `XIP`, `XIN`, `NOT`, `OTE`, `OTD`, `OTL`, `OTU`, `OTP`,
 `OTN`, `BRANCH`/`JOIN OR`, `SPLIT`.
 Numeric: `NMI`, `ADD`, `SUB`, `MUL`, `DIV`, `NMO`.
 Comparison: `EQ`, `NEQ`, `GRT`, `GEQ`, `LES`, `LEQ`.
+Blocks: timers (`TON`, `TOF`, `TP`, `RTO`, `TONR`, `TOFR`, `RTOR`), counters
+(`CTU`, `CTD`, `CTUD`), triggers (`R_TRIG`, `F_TRIG`), bistables (`SR`, `RS`),
+and `SCOPE` on their pins.
 
-Blocks and `SCOPE` are the next slice and are not supported yet.
+User-defined function blocks, `FUN` calls and direction-dependent `SCOPE`
+classification for user-defined types are not supported yet.
 
 Everything else raises `LowerError` with "not supported by this compiler
 version" rather than producing a guessed result.

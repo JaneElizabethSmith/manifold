@@ -23,12 +23,14 @@
  *   contacts       XIC, XIO, XIP, XIN
  *   elements       NOT
  *   coils          OTE, OTD, OTL, OTU, OTP, OTN
+ *   blocks         TON/TOF/TP/RTO/TONR/TOFR/RTOR, CTU/CTD/CTUD,
+ *                  R_TRIG/F_TRIG, SR/RS, and SCOPE on their pins
  *   numeric rail   NMI, ADD, SUB, MUL, DIV, NMO
  *   comparison     EQ, NEQ, GRT, GEQ, LES, LEQ
  *   graph          BRANCH ... JOIN OR, SPLIT
  *
- * Not supported yet, and rejected instead of guessed: function blocks, SCOPE,
- * JOIN ADD/SUB/MUL/DIV, SFC, FBD and ST.
+ * Not supported yet, and rejected instead of guessed: user-defined function
+ * blocks and FUN calls, JOIN ADD/SUB/MUL/DIV, SFC, FBD and ST.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -300,13 +302,117 @@
     throw new LowerError('JOIN ' + op + ' is not supported by this compiler version');
   }
 
+  // --------------------------------------------------------------- blocks
+  // Built-in block pins: inputs, outputs, the first input the rung wire
+  // enters, and the first output used as the expression value. The lowered
+  // form always names the pin.
+  function blockPins(inputs, outputs, firstInput, value) {
+    return { inputs, outputs, firstInput, value };
+  }
+  const TMR = blockPins(['IN', 'PT'], ['Q', 'ET'], 'IN', 'Q');
+  const TMR_R = blockPins(['IN', 'R', 'PT'], ['Q', 'ET'], 'IN', 'Q');
+  const BLOCK_OPS = {
+    TON: TMR,
+    TOF: TMR,
+    TP: TMR,
+    RTO: TMR,
+    TONR: TMR_R,
+    TOFR: TMR_R,
+    RTOR: TMR_R,
+    CTU: blockPins(['CU', 'R', 'PV'], ['Q', 'CV'], 'CU', 'Q'),
+    CTD: blockPins(['CD', 'LD', 'PV'], ['Q', 'CV'], 'CD', 'Q'),
+    CTUD: blockPins(['CU', 'CD', 'R', 'LD', 'PV'], ['QU', 'QD', 'CV'], 'CU', 'QU'),
+    R_TRIG: blockPins(['CLK'], ['Q'], 'CLK', 'Q'),
+    F_TRIG: blockPins(['CLK'], ['Q'], 'CLK', 'Q'),
+    SR: blockPins(['S1', 'R'], ['Q1'], 'S1', 'Q1'),
+    RS: blockPins(['S', 'R1'], ['Q1'], 'S', 'Q1'),
+  };
+
+  function pinDrive(value, instance, pin) {
+    return print(value, null, 'right') + ' |> ' + instance + '.' + pin;
+  }
+
+  // A block call drives its first input and yields its first output. Named
+  // arguments and output assignments are written as their own pin drives.
+  function blockCall(el, incoming, blocks) {
+    const spec = BLOCK_OPS[el.op];
+    if (!spec)
+      throw new LowerError("block '" + el.op + "' is not supported by this compiler version", el.line);
+    checkSourceName(el.instance, el.line);
+    blocks.set(el.instance, spec);
+
+    const ops = [pinDrive(incoming || empty(), el.instance, spec.firstInput)];
+
+    for (const arg of el.args || []) {
+      checkSourceName(arg.name, el.line);
+      if (arg.name === spec.firstInput)
+        throw new LowerError(
+          "block '" +
+            el.instance +
+            "' first input '" +
+            arg.name +
+            "' follows the rung wire and cannot also be a named argument",
+          el.line,
+        );
+      if (spec.inputs.indexOf(arg.name) < 0)
+        throw new LowerError(
+          "block '" + el.instance + "' has no input pin '" + arg.name + "'",
+          el.line,
+        );
+      ops.push(pinDrive(valueExpr(arg.value, el.line), el.instance, arg.name));
+    }
+
+    for (const out of el.outputs || []) {
+      checkSourceName(out.name, el.line);
+      if (spec.outputs.indexOf(out.name) < 0)
+        throw new LowerError(
+          "block '" + el.instance + "' has no output pin '" + out.name + "'",
+          el.line,
+        );
+      checkSourceName(out.target, el.line);
+      ops.push(String(out.target).trim() + ' <| ' + el.instance + '.' + out.name);
+    }
+
+    return { value: ref(el.instance + '.' + spec.value), ops };
+  }
+
+  // A SCOPE body drives an input pin and reads an output pin.
+  function lowerScope(el, allocator, blocks) {
+    const spec = blocks.get(el.instance);
+    if (!spec)
+      throw new LowerError(
+        "SCOPE for '" + el.instance + "' must follow its block call",
+        el.line,
+      );
+    checkSourceName(el.instance, el.line);
+    checkSourceName(el.pin, el.line);
+
+    if (spec.inputs.indexOf(el.pin) >= 0) {
+      const result = lowerChain(el.body || [], null, allocator, blocks);
+      return {
+        ops: result.ops.concat([pinDrive(result.value || empty(), el.instance, el.pin)]),
+        deferred: result.deferred,
+      };
+    }
+    if (spec.outputs.indexOf(el.pin) >= 0) {
+      const result = lowerChain(
+        el.body || [],
+        ref(el.instance + '.' + el.pin),
+        allocator,
+        blocks,
+      );
+      return { ops: result.ops, deferred: result.deferred };
+    }
+    throw new LowerError("block '" + el.instance + "' has no pin '" + el.pin + "'", el.line);
+  }
+
   // Lower one series chain. `startValue` is the value arriving from the left,
   // or null at the rail.
   //
   // A SPLIT side path is deferred: its operations are emitted after the main
   // path, matching the SPLIT example in REFERENCE.md, which lists the main
   // target before the side target.
-  function lowerChain(elements, startValue, allocator) {
+  function lowerChain(elements, startValue, allocator, blocks) {
     let value = startValue || null;
     const ops = [];
     const deferred = [];
@@ -348,7 +454,7 @@
         case 'BranchGroup': {
           const branchValues = [];
           for (const branch of el.branches) {
-            const result = lowerChain(branch.body, value, allocator);
+            const result = lowerChain(branch.body, value, allocator, blocks);
             ops.push(...result.ops);
             deferred.push(...result.deferred);
             branchValues.push(result.value || value || empty());
@@ -357,8 +463,23 @@
           break;
         }
         case 'Split': {
-          const result = lowerChain(el.body, value, allocator);
+          const result = lowerChain(el.body, value, allocator, blocks);
           deferred.push(...result.ops, ...result.deferred);
+          break;
+        }
+        case 'Timer':
+        case 'Counter':
+        case 'Trigger':
+        case 'Bistable': {
+          const result = blockCall(el, value, blocks);
+          ops.push(...result.ops);
+          value = result.value;
+          break;
+        }
+        case 'Scope': {
+          const result = lowerScope(el, allocator, blocks);
+          ops.push(...result.ops);
+          deferred.push(...result.deferred);
           break;
         }
         default:
@@ -371,7 +492,8 @@
 
   function lowerRung(rung, addState) {
     const allocator = makeAllocator(rung.name, addState || function () {});
-    const result = lowerChain(rung.body || [], null, allocator);
+    const blocks = new Map();
+    const result = lowerChain(rung.body || [], null, allocator, blocks);
     return result.ops.concat(result.deferred);
   }
 

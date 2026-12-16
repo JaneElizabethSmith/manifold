@@ -1,0 +1,14 @@
+{
+states: [first_block:ctud, middle_block:ctud, last_block:ctud],
+operations: [
+... |> first_block.CU
+first_count_down |> first_block.CD
+? (first_block.QD) : (first_down_done)
+first_block.QU |> middle_block.CU
+middle_count_down |> middle_block.CD
+? (middle_block.QD) : (middle_down_done)
+middle_block.QU |> last_block.CU
+last_count_down |> last_block.CD
+? (last_block.QD) : (last_down_done)
+]
+}

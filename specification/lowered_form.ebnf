@@ -33,7 +33,7 @@ target_group = "(" , ( control | target , { "," , target } ) , ")" ;
 control      = "#" | "$" | "@" ;                                       (* break, continue, return *)
 target       = qualified_name , [ "'" | '"' ]                          (* x = write bool, x' = set, x" = reset *)
              | qualified_name , "<|" , expr                            (* x <| expr = write a number or value *)
-             | expr , "|>" , qualified_name ;                          (* v |> pin = drive a function block pin *)
+             | expr , "|>" , pin_ref ;                                (* v |> block.pin = drive a named function block pin *)
 
 write        = qualified_name , "<|" , expr ;                          (* unconditional write *)
 wiring       = pipe_list ;                                            (* unconditional pin wiring *)
@@ -50,7 +50,7 @@ block        = "{" , NL , { operation , NL } , "}" ;
 cond_list    = empty | pipe_list ;
 empty        = "..." ;                                                (* empty path: passes the incoming value through; true at the rail *)
 pipe_list    = pipe_expr , { "," , pipe_expr } ;                      (* the LAST item is the value *)
-pipe_expr    = expr , { "|>" , qualified_name } ;                     (* feed the value into a pin; value = the pin's block result *)
+pipe_expr    = ( expr | empty ) , { "|>" , pin_ref } ;                (* feed the value into a named pin; value = the pin's block result *)
 
 expr         = or_expr ;
 or_expr      = xor_expr , { "|" , xor_expr } ;
@@ -68,6 +68,7 @@ edge         = ( qualified_name | "(" , cond_list , ")" ) ,
 
 literal      = ? as in readable_il.ebnf ? ;
 qualified_name = ? as in readable_il.ebnf ? ;
+pin_ref      = qualified_name , "." , identifier ;                    (* instance.pin: the lowered form always names the pin *)
 
 
 (* ====================================================================
@@ -107,7 +108,7 @@ qualified_name = ? as in readable_il.ebnf ? ;
    Stateful parts are written once. When a SPLIT follows a timer, a
    counter or a block feed, the transpiler writes that part as its own
    line and the outputs read the block result:
-     cycle_on_off |> timer1
+     cycle_on_off |> timer1.IN
      ? (timer1.Q & (!mem1 | mem3)) : (l1)
      ? (timer1.Q & (!mem2 | mem3)) : (l2)
    Everything up to the first stateful instruction becomes the feed;
@@ -154,17 +155,22 @@ qualified_name = ? as in readable_il.ebnf ? ;
      RISING p         -> (rung value)^p     FALLING p -> (rung value)~p
      NOT              -> !(rung value)
      RES t            -> t"
-     TON/TOF/TP/RTO/TONR/TOFR/RTOR t -> (value |> t)   value of the expression = t.Q
-     CTU/CTD/CTUD c   -> (value |> c.CU / c.CD)    value of the expression = c.Q (CTUD: c.QU)
-     R_TRIG/F_TRIG e  -> (value |> e.CLK)         value of the expression = e.Q
-     SR/RS b          -> (value |> b.S1 / b.S)    value of the expression = b.Q1
+     TON/TOF/TP/RTO/TONR/TOFR/RTOR t -> (value |> t.IN)   value of the expression = t.Q
+     CTU c            -> (value |> c.CU)                  value of the expression = c.Q
+     CTD c            -> (value |> c.CD)                  value of the expression = c.Q
+     CTUD c           -> (value |> c.CU)                  value of the expression = c.QU
+     R_TRIG/F_TRIG e  -> (value |> e.CLK)                 value of the expression = e.Q
+     SR b             -> (value |> b.S1)                  value of the expression = b.Q1
+     RS b             -> (value |> b.S)                   value of the expression = b.Q1
 
    FBD lowering: one wire per pin, ordered by the connections.
      block( in1 := a, in2 := b );    -> (a |> block.in1), (b |> block.in2)
      block( kp := 2.5 );             -> block.kp <| 2.5      (literal on a pin)
      y := block.out;                 -> y <| block.out
-     a bare |> into a block means its first input pin (timers: .IN, CTU: .CU, CTD: .CD):
-       (start_pb |> timer1) = (start_pb |> timer1.IN)
+     Every pin drive in the lowered form names its pin (pin_ref: instance.pin).
+     Readable IL's bare |> is source-only sugar for the block's first input
+     pin (timers: .IN, CTU/CTUD: .CU, CTD: .CD) and lowers to the named form:
+       start_pb |> timer1  ->  start_pb |> timer1.IN
      A wire that reads a stateful block's output from the previous scan
      carries a comment:  (delay1.out |> sum1.in2)    // previous scan
 

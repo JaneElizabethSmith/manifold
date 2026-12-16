@@ -127,6 +127,77 @@ test('join-or.ld omits the states section', () => {
   assert.ok(!/^states:/m.test(lowerExample('join-or.ld')), 'states must be omitted when there is no state');
 });
 
+test('block-pin-boundaries.ld matches the agreed lowered form', () => {
+  const actual = lowerExample('block-pin-boundaries.ld');
+  const expected = fs.readFileSync(path.join(__dirname, 'lowering', 'block-pin-boundaries.lowered'), 'utf8');
+  assert.strictEqual(actual, expected);
+});
+
+test('block-pin-boundaries.ld names every pin drive and chains the first outputs', () => {
+  const lowered = lowerExample('block-pin-boundaries.ld');
+  assert.ok(
+    lowered.includes(
+      [
+        '... |> first_block.CU',
+        'first_count_down |> first_block.CD',
+        '? (first_block.QD) : (first_down_done)',
+        'first_block.QU |> middle_block.CU',
+        'middle_count_down |> middle_block.CD',
+        '? (middle_block.QD) : (middle_down_done)',
+        'middle_block.QU |> last_block.CU',
+        'last_count_down |> last_block.CD',
+        '? (last_block.QD) : (last_down_done)',
+      ].join('\n'),
+    ),
+    lowered,
+  );
+});
+
+// ------------------------------------------------------------- blocks and SCOPE
+
+test('a block first input is always named, even at the rail', () => {
+  const lowered = lowerText('RUNG r\n\tXIC a;\n\tTON t1(PT := T#2s);\n\tOTE y;\nEND_RUNG;\n');
+  assert.ok(lowered.includes('a |> t1.IN'), lowered);
+  assert.ok(lowered.includes('T#2s |> t1.PT'), lowered);
+  assert.ok(lowered.includes('? (t1.Q) : (y)'), lowered);
+});
+
+test('a SCOPE input pin drives its pin and an output pin is read', () => {
+  const lowered = lowerText(
+    'RUNG r\n\tCTUD c();\n\tSCOPE c CD\n\t\tXIC down;\n\tEND_SCOPE;\n\tSCOPE c QU\n\t\tOTE full;\n\tEND_SCOPE;\nEND_RUNG;\n',
+  );
+  assert.ok(lowered.includes('... |> c.CU'), lowered);
+  assert.ok(lowered.includes('down |> c.CD'), lowered);
+  assert.ok(lowered.includes('? (c.QU) : (full)'), lowered);
+});
+
+test('a block call named argument becomes its own named pin drive', () => {
+  const lowered = lowerText('RUNG r\n\tCTUD c(CD := clear, PV := 10);\nEND_RUNG;\n');
+  assert.ok(lowered.includes('... |> c.CU'), lowered);
+  assert.ok(lowered.includes('clear |> c.CD'), lowered);
+  assert.ok(lowered.includes('10 |> c.PV'), lowered);
+});
+
+test('a block first input cannot also be a named argument', () => {
+  assert.throws(
+    () => lowerText('RUNG r\n\tCTUD c(CU := a);\nEND_RUNG;\n'),
+    (e) => e instanceof compiler.LowerError && /first input 'CU'/.test(e.message),
+  );
+});
+
+test('a SCOPE pin that the block does not have is rejected', () => {
+  assert.throws(
+    () => lowerText('RUNG r\n\tCTUD c();\n\tSCOPE c Q\n\t\tOTE y;\n\tEND_SCOPE;\nEND_RUNG;\n'),
+    (e) => e instanceof compiler.LowerError && /has no pin 'Q'/.test(e.message),
+  );
+});
+
+test('a block output assignment writes the named pin', () => {
+  const lowered = lowerText('RUNG r\n\tXIC a;\n\tCTU c(Q => done);\nEND_RUNG;\n');
+  assert.ok(lowered.includes('a |> c.CU'), lowered);
+  assert.ok(lowered.includes('done <| c.Q'), lowered);
+});
+
 // ------------------------------------------------------------- simple shapes
 
 test('a single contact and coil is one ternary', () => {
