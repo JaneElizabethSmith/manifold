@@ -12,12 +12,11 @@ the keyword tables are in `specification/REFERENCE.md`.
 
 The remaining examples are taken in this order:
 
-1. `join-numeric.ld`
-2. `variable-highlight.ld`
+1. `variable-highlight.ld`
 
 Locked pairs: `not-element`, `numeric-rung`, `iec-contacts-coils`, `join-or`,
 `block-pin-boundaries`, `function-blocks`, `split-tail-block-scope`,
-`branches-splits`, `scope-ladder`.
+`branches-splits`, `scope-ladder`, `join-numeric`.
 
 For each one:
 
@@ -40,6 +39,9 @@ For each one:
   comma-separated on one line.
 - A coil inside a `BRANCH` is a sink: it does not change the branch's join value.
 - `JOIN OR` folds to `|` with no temporary variable.
+- A numeric `JOIN ADD`, `SUB`, `MUL` or `DIV` folds its branch values
+  left-to-right with that operator, with no accumulator temporary
+  (`branch1 / branch2 / branch3` means `((branch1 / branch2) / branch3)`).
 - `...` is the empty path, not a `TRUE` literal: it passes the incoming value
   through, and at the rail it is true. A bypass branch appears as a path in
   parallel with `...`.
@@ -113,7 +115,7 @@ unambiguous. The printer must still respect both:
 
 Declarations: `VAR_INPUT`, `VAR_OUTPUT`, `VAR`.
 Elements: `XIC`, `XIO`, `XIP`, `XIN`, `NOT`, `OTE`, `OTD`, `OTL`, `OTU`, `OTP`,
-`OTN`, `BRANCH`/`JOIN OR`, `SPLIT`.
+`OTN`, `BRANCH`/`JOIN OR`, numeric `JOIN ADD`/`SUB`/`MUL`/`DIV`, `SPLIT`.
 Numeric: `NMI`, `ADD`, `SUB`, `MUL`, `DIV`, `NMO`.
 Comparison: `EQ`, `NEQ`, `GRT`, `GEQ`, `LES`, `LEQ`.
 Blocks: timers (`TON`, `TOF`, `TP`, `RTO`, `TONR`, `TOFR`, `RTOR`), counters

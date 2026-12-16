@@ -27,10 +27,10 @@
  *                  R_TRIG/F_TRIG, SR/RS, and SCOPE on their pins
  *   numeric rail   NMI, ADD, SUB, MUL, DIV, NMO
  *   comparison     EQ, NEQ, GRT, GEQ, LES, LEQ
- *   graph          BRANCH ... JOIN OR, SPLIT
+ *   graph          BRANCH ... JOIN OR / ADD / SUB / MUL / DIV, SPLIT
  *
  * Not supported yet, and rejected instead of guessed: user-defined function
- * blocks and FUN calls, JOIN ADD/SUB/MUL/DIV, SFC, FBD and ST.
+ * blocks and FUN calls, SFC, FBD and ST.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -295,11 +295,17 @@
     }
   }
 
+  const JOIN_MATH_OPS = { ADD: '+', SUB: '-', MUL: '*', DIV: '/' };
+
   function joinValues(op, values) {
     if (values.length === 0) throw new LowerError('a JOIN needs at least one branch');
     if (values.length === 1) return values[0];
     if (op === 'OR') return or(values);
-    throw new LowerError('JOIN ' + op + ' is not supported by this compiler version');
+    const symbol = JOIN_MATH_OPS[op];
+    if (!symbol) throw new LowerError('JOIN ' + op + ' is not supported by this compiler version');
+    let result = values[0];
+    for (let i = 1; i < values.length; i++) result = binary(symbol, result, values[i]);
+    return result;
   }
 
   // --------------------------------------------------------------- blocks

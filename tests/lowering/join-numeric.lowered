@@ -1,0 +1,12 @@
+{
+inputs: [input_number:real],
+states: [add_offset:real := 10.0, scale_factor:real := 2.0, minuend_offset:real := 20.0, minuend_scale:real := 2.0, subtrahend_offset:real := 5.0, left_offset:real := 2.0, right_offset:real := 5.0, numerator_offset:real := 20.0, numerator_scale:real := 2.0, denominator_offset:real := 10.0, trip_threshold:real := 100.0],
+outputs: [add_result:real, subtract_result:real, multiply_result:real, divide_result:real, over_threshold:bool],
+operations: [
+add_result <| input_number + add_offset + input_number * scale_factor
+subtract_result <| (input_number + minuend_offset) * minuend_scale - (input_number + subtrahend_offset)
+multiply_result <| (input_number + left_offset) * (input_number + right_offset)
+divide_result <| (input_number + numerator_offset) * numerator_scale / (input_number + denominator_offset)
+? (input_number + add_offset + input_number * scale_factor > trip_threshold) : (over_threshold)
+]
+}

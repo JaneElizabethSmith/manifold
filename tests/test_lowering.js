@@ -233,6 +233,25 @@ test('scope-ladder.ld lowers SCOPE input and output pins to named pins', () => {
   assert.ok(lowered.includes('? (latch1.Q1) : (not_empty_lamp)'), lowered);
 });
 
+test('join-numeric.ld matches the agreed lowered form', () => {
+  const actual = lowerExample('join-numeric.ld');
+  const expected = fs.readFileSync(
+    path.join(__dirname, 'lowering', 'join-numeric.lowered'),
+    'utf8',
+  );
+  assert.strictEqual(actual, expected);
+});
+
+test('join-numeric.ld folds each numeric JOIN left to right', () => {
+  assert.deepStrictEqual(operationsOf(lowerExample('join-numeric.ld')), [
+    'add_result <| input_number + add_offset + input_number * scale_factor',
+    'subtract_result <| (input_number + minuend_offset) * minuend_scale - (input_number + subtrahend_offset)',
+    'multiply_result <| (input_number + left_offset) * (input_number + right_offset)',
+    'divide_result <| (input_number + numerator_offset) * numerator_scale / (input_number + denominator_offset)',
+    '? (input_number + add_offset + input_number * scale_factor > trip_threshold) : (over_threshold)',
+  ]);
+});
+
 // ------------------------------------------------------------- blocks and SCOPE
 
 test('a block first input is always named, even at the rail', () => {
@@ -402,6 +421,13 @@ test('a math instruction without NMI is rejected', () => {
     () => lowerText('RUNG r\n\tADD b;\n\tNMO y;\nEND_RUNG;\n'),
     (e) => e instanceof compiler.LowerError && /needs a value from NMI/.test(e.message),
   );
+});
+
+test('a numeric JOIN folds more than two branches left to right', () => {
+  const lowered = lowerText(
+    'RUNG r\n\tNMI n;\n\tBRANCH\n\t\tADD a;\n\tEND_BRANCH;\n\tBRANCH\n\t\tADD b;\n\tEND_BRANCH;\n\tBRANCH\n\t\tMUL c;\n\tEND_BRANCH;\n\tJOIN DIV;\n\tNMO y;\nEND_RUNG;\n',
+  );
+  assert.ok(lowered.includes('y <| (n + a) / (n + b) / (n * c)'), lowered);
 });
 
 test('an unsupported element is rejected instead of guessed', () => {
