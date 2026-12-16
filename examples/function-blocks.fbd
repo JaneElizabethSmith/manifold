@@ -1,4 +1,16 @@
 PROGRAM function_blocks
+	VAR_INPUT
+		start_pb : bool;
+		stop_pb : bool;
+		clear : bool;
+	END_VAR;
+
+	VAR_OUTPUT
+		level : uint;
+		motor : bool;
+		alarm : bool;
+	END_VAR;
+
 	VAR
 		t1 : ton := T#2s;
 		t2 : tof := T#2s;

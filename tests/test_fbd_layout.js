@@ -731,8 +731,8 @@ test('free-layout auto routes use separate destination-side lanes instead of sta
       'adjacent destination lanes retain their routing clearance');
   });
 
-  const labels = literalLabelRects(svg, ['clear', '10']);
-  assert(labels.length >= 6, 'the example renders second-column clear and numeric labels');
+  const labels = literalLabelRects(svg, ['10']);
+  assert.strictEqual(labels.length, 3, 'the example renders the second-column numeric PV labels');
   firstLayerKeys.concat(secondLayerKeys).forEach((key) => {
     const points = pointsForFreeWire(svg, key);
     labels.forEach((label) => {
