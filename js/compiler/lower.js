@@ -28,9 +28,10 @@
  *   numeric rail   NMI, ADD, SUB, MUL, DIV, NMO
  *   comparison     EQ, NEQ, GRT, GEQ, LES, LEQ
  *   graph          BRANCH ... JOIN OR / ADD / SUB / MUL / DIV, SPLIT
+ *   diagrams       DIAGRAM ... FbCall, including the built-in OR block
  *
  * Not supported yet, and rejected instead of guessed: user-defined function
- * blocks and FUN calls, SFC, FBD and ST.
+ * blocks and FUN calls, SFC and ST.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -334,6 +335,23 @@
     RS: blockPins(['S', 'R1'], ['Q1'], 'S', 'Q1'),
   };
 
+  // Built-in FBD logic blocks. They have no implicit rung feed or value pin;
+  // every used pin is wired explicitly in the call.
+  const FBD_BLOCKS = {
+    OR: { inputs: ['in1', 'in2'], outputs: ['out'] },
+  };
+
+  function fbdBlockSpec(typeName, line) {
+    const key = String(typeName).trim().toUpperCase();
+    if (FBD_BLOCKS[key]) return FBD_BLOCKS[key];
+    const spec = BLOCK_OPS[key];
+    if (spec) return { inputs: spec.inputs, outputs: spec.outputs };
+    throw new LowerError(
+      "block type '" + typeName + "' is not supported by this compiler version",
+      line,
+    );
+  }
+
   // A literal attached to a pin is a set, keeping the affected pin on the
   // left; a wire, block output or empty path drives the pin from the left.
   function pinDrive(value, instance, pin) {
@@ -510,6 +528,104 @@
     return { value, ops };
   }
 
+  // --------------------------------------------------------------- diagrams
+  // An FBD call lowers to one named-pin operation per wired input followed by
+  // one assignment per wired output. Calls are emitted in dependency order:
+  // a call that consumes another call's output comes after it, and calls that
+  // do not depend on each other keep their text order.
+  function fbdCallsInOrder(calls, diagram) {
+    const byName = new Map();
+    calls.forEach((call, index) => {
+      if (byName.has(call.name))
+        throw new LowerError(
+          "block '" + call.name + "' is called more than once in diagram '" + diagram.name + "'",
+          call.line,
+        );
+      byName.set(call.name, index);
+    });
+
+    const deps = calls.map(() => new Set());
+    const dependents = calls.map(() => []);
+    const sourcePin = /^([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)$/;
+    calls.forEach((call, i) => {
+      for (const arg of call.args || []) {
+        const match = sourcePin.exec(String(arg.value).trim());
+        if (!match || !byName.has(match[1])) continue;
+        const j = byName.get(match[1]);
+        if (deps[i].has(j)) continue;
+        deps[i].add(j);
+        dependents[j].push(i);
+      }
+    });
+
+    const indegree = deps.map((set) => set.size);
+    const used = new Set();
+    const ordered = [];
+    while (ordered.length < calls.length) {
+      let next = -1;
+      for (let i = 0; i < calls.length; i++) {
+        if (!used.has(i) && indegree[i] === 0) {
+          next = i;
+          break;
+        }
+      }
+      if (next < 0)
+        throw new LowerError(
+          "diagram '" + diagram.name + "' has a feedback loop that is not supported by this compiler version",
+          diagram.line,
+        );
+      used.add(next);
+      ordered.push(calls[next]);
+      for (const dependent of dependents[next]) indegree[dependent]--;
+    }
+    return ordered;
+  }
+
+  function lowerFbdCall(call, spec) {
+    const ops = [];
+    for (const arg of call.args || []) {
+      checkSourceName(arg.name, call.line);
+      if (spec.inputs.indexOf(arg.name) < 0)
+        throw new LowerError(
+          "block '" + call.name + "' has no input pin '" + arg.name + "'",
+          call.line,
+        );
+      ops.push(pinDrive(valueExpr(arg.value, call.line), call.name, arg.name));
+    }
+    for (const out of call.outputs || []) {
+      checkSourceName(out.name, call.line);
+      if (spec.outputs.indexOf(out.name) < 0)
+        throw new LowerError(
+          "block '" + call.name + "' has no output pin '" + out.name + "'",
+          call.line,
+        );
+      checkSourceName(out.target, call.line);
+      ops.push(String(out.target).trim() + ' <| ' + call.name + '.' + out.name);
+    }
+    return ops;
+  }
+
+  function lowerDiagram(diagram, declared) {
+    const calls = [];
+    for (const item of diagram.body || []) {
+      if (item.type !== 'FbCall')
+        throw new LowerError(
+          "element '" + item.type + "' is not supported inside a diagram",
+          item.line,
+        );
+      calls.push(item);
+    }
+    const ops = [];
+    for (const call of fbdCallsInOrder(calls, diagram)) {
+      const decl = declared.get(call.name);
+      if (!decl)
+        throw new LowerError("block '" + call.name + "' is not declared", call.line);
+      const spec = fbdBlockSpec(decl.type, call.line);
+      ops.push(...lowerFbdCall(call, spec));
+    }
+    return ops;
+  }
+
   function lowerRung(rung, addState) {
     const allocator = makeAllocator(rung.name, addState || function () {});
     const blocks = new Map();
@@ -562,18 +678,29 @@
           checkSourceName(v.name, v.line);
           if (declared.has(v.name)) {
             const first = declared.get(v.name);
-            throw new LowerError("duplicate declaration '" + v.name + "' (first on line " + first + ')', v.line);
+            throw new LowerError("duplicate declaration '" + v.name + "' (first on line " + first.line + ')', v.line);
           }
-          declared.set(v.name, v.line);
+          declared.set(v.name, { line: v.line, type: v.typeRef });
         }
-      } else if (item.type === 'Rung') {
+      } else if (item.type === 'Rung' || item.type === 'Diagram') {
+        const kind = item.type === 'Rung' ? 'rung' : 'diagram';
         checkSourceName(item.name, item.line);
-        if (containers.has(item.name)) throw new LowerError("duplicate rung '" + item.name + "'", item.line);
-        containers.set(item.name, item.line);
+        if (containers.has(item.name)) {
+          const first = containers.get(item.name);
+          throw new LowerError(
+            'duplicate ' + first.kind + " '" + item.name + "' (first on line " + first.line + ')',
+            item.line,
+          );
+        }
+        containers.set(item.name, { line: item.line, kind });
       }
     }
-    for (const [name, line] of containers) {
-      if (declared.has(name)) throw new LowerError("rung '" + name + "' collides with a declared variable", line);
+    for (const [name, container] of containers) {
+      if (declared.has(name))
+        throw new LowerError(
+          container.kind + " '" + name + "' collides with a declared variable",
+          container.line,
+        );
     }
 
     const inputs = [];
@@ -595,6 +722,8 @@
         for (const v of item.vars) target.push(declEntry(v));
       } else if (item.type === 'Rung') {
         ops.push(...lowerRung(item, (name) => states.push(name + ':bool')));
+      } else if (item.type === 'Diagram') {
+        ops.push(...lowerDiagram(item, declared));
       } else {
         throw new LowerError("'" + item.type + "' is not supported by this compiler version", item.line);
       }

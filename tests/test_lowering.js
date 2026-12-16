@@ -273,6 +273,65 @@ test('variable-highlight.ld preserves presets, edge state, and block pins', () =
   );
 });
 
+// ------------------------------------------------------------------------ FBD
+
+test('scope-fbd.fbd matches the agreed lowered form', () => {
+  const actual = lowerExample('scope-fbd.fbd');
+  const expected = fs.readFileSync(
+    path.join(__dirname, 'lowering', 'scope-fbd.lowered'),
+    'utf8',
+  );
+  assert.strictEqual(actual, expected);
+});
+
+test('scope-fbd.fbd lowers direct pin wiring by role and dependency order', () => {
+  const lowered = lowerExample('scope-fbd.fbd');
+  assert.ok(lowered.includes('bay.PV <| 10'), lowered);
+  assert.ok(lowered.includes('bay_full <| bay.QU'), lowered);
+  assert.ok(lowered.includes('reset_pb |> unload_or.in1'), lowered);
+  assert.ok(lowered.includes('unload_or.out |> latch1.R'), lowered);
+  assert.ok(
+    lowered.indexOf('unload_or.in1') < lowered.indexOf('latch1.S1'),
+    lowered,
+  );
+});
+
+test('FBD calls follow connections before source order', () => {
+  const lowered = lowerText(
+    'VAR\n\ta : or;\n\tb : or;\nEND_VAR;\nDIAGRAM d\n\tb(in1 := a.out, in2 := y);\n\ta(in1 := x, in2 := y);\nEND_DIAGRAM;\n',
+  );
+  assert.ok(
+    lowered.includes('x |> a.in1\ny |> a.in2\na.out |> b.in1\ny |> b.in2'),
+    lowered,
+  );
+});
+
+test('independent FBD calls keep their source order', () => {
+  const lowered = lowerText(
+    'VAR\n\ta : or;\n\tb : or;\nEND_VAR;\nDIAGRAM d\n\tb(in1 := x, in2 := y);\n\ta(in1 := x, in2 := y);\nEND_DIAGRAM;\n',
+  );
+  assert.ok(
+    lowered.includes('x |> b.in1\ny |> b.in2\nx |> a.in1\ny |> a.in2'),
+    lowered,
+  );
+});
+
+test('an FBD block instance must be declared', () => {
+  assert.throws(
+    () => lowerText('DIAGRAM d\n\tmissing(in1 := x);\nEND_DIAGRAM;\n'),
+    (e) => e instanceof compiler.LowerError && /block 'missing' is not declared/.test(e.message),
+  );
+});
+
+test('an FBD pin must exist on the block type', () => {
+  assert.throws(
+    () => lowerText('VAR\n\ta : or;\nEND_VAR;\nDIAGRAM d\n\ta(in3 := x);\nEND_DIAGRAM;\n'),
+    (e) =>
+      e instanceof compiler.LowerError &&
+      /block 'a' has no input pin 'in3'/.test(e.message),
+  );
+});
+
 // ------------------------------------------------------------- blocks and SCOPE
 
 test('a block first input is always named, even at the rail', () => {

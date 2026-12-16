@@ -10,11 +10,15 @@ the keyword tables are in `specification/REFERENCE.md`.
 
 ## Adding the next pair
 
-There are no remaining ladder examples in the current lowering slice.
+The remaining examples are taken in this order:
+
+1. `function-blocks.fbd`
+2. `feedback-state.fbd`
 
 Locked pairs: `not-element`, `numeric-rung`, `iec-contacts-coils`, `join-or`,
 `block-pin-boundaries`, `function-blocks`, `split-tail-block-scope`,
-`branches-splits`, `scope-ladder`, `join-numeric`, `variable-highlight`.
+`branches-splits`, `scope-ladder`, `join-numeric`, `variable-highlight`,
+`scope-fbd`.
 
 For each one:
 
@@ -58,6 +62,10 @@ For each one:
     pin on the left (for example `t_on.PT <| T#2s`).
   Bare `|>` is source sugar and is never emitted.
 - `NMI`...`NMO` fold into one expression; there are no accumulator temporaries.
+- FBD has no implicit rung wire. Each wired input pin is explicit, literals use
+  `block.pin <| literal`, wires use `value |> block.pin`, and outputs use
+  `target <| block.pin`. Calls follow connection order; blocks that do not
+  depend on each other keep their source-text order.
 - Parentheses are precedence-minimal, like `x <| a + b * c` in `REFERENCE.md`.
 
 ## Names and namespaces
@@ -119,6 +127,8 @@ Comparison: `EQ`, `NEQ`, `GRT`, `GEQ`, `LES`, `LEQ`.
 Blocks: timers (`TON`, `TOF`, `TP`, `RTO`, `TONR`, `TOFR`, `RTOR`), counters
 (`CTU`, `CTD`, `CTUD`), triggers (`R_TRIG`, `F_TRIG`), bistables (`SR`, `RS`),
 and `SCOPE` on their pins.
+FBD: `DIAGRAM`/`FbCall` with direct pin wiring and the built-in `or` block;
+the built-in timer, counter, trigger and bistable pin sets are shared with LD.
 
 User-defined function blocks, `FUN` calls and direction-dependent `SCOPE`
 classification for user-defined types are not supported yet.
