@@ -12,14 +12,13 @@ the keyword tables are in `specification/REFERENCE.md`.
 
 The remaining examples are taken in this order:
 
-1. `split-tail-block-scope.ld`
-2. `branches-splits.ld`
-3. `scope-ladder.ld`
-4. `join-numeric.ld`
-5. `variable-highlight.ld`
+1. `branches-splits.ld`
+2. `scope-ladder.ld`
+3. `join-numeric.ld`
+4. `variable-highlight.ld`
 
 Locked pairs: `not-element`, `numeric-rung`, `iec-contacts-coils`, `join-or`,
-`block-pin-boundaries`, `function-blocks`.
+`block-pin-boundaries`, `function-blocks`, `split-tail-block-scope`.
 
 For each one:
 
@@ -47,8 +46,11 @@ For each one:
   parallel with `...`.
 - An explicit `NOT` always parenthesises its operand: `!(a)`, `!(a | b)`.
   `XIO` uses the minimal form `!a`.
-- A `SPLIT` side path is emitted after the main path, following the `SPLIT`
-  example in `REFERENCE.md` (`? (a) : (led1, led2)` lists the main `led1` first).
+- `SPLIT` operations follow the editor's top-to-bottom path order: the main
+  tail stays on the main rung line and comes first, then the side paths as the
+  editor stacks them. Consecutive `SPLIT`s with a tail therefore appear in
+  reverse source order; without a tail, `SPLIT` paths stay in source order.
+  A single `SPLIT` still lists the main path first (`? (a) : (led1, led2)`).
 - Boolean coils use the short form `? (c) : (x)`, not `? (c) : (x <| c)`.
 - Block pins are always named. The operator shows the role:
   - `value |> block.pin` drives a pin from a wire, block output or `...`

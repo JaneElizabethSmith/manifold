@@ -1,0 +1,14 @@
+{
+states: [motor:bool, reset_pb:bool, run_lamp:bool, horn:bool, motor_ok:bool, run_latch:sr, horn_latch:sr, ok_latch:sr],
+operations: [
+motor |> ok_latch.S1
+reset_pb |> ok_latch.R
+? (ok_latch.Q1) : (motor_ok)
+motor |> horn_latch.S1
+reset_pb |> horn_latch.R
+? (horn_latch.Q1) : (horn)
+motor |> run_latch.S1
+reset_pb |> run_latch.R
+? (run_latch.Q1) : (run_lamp)
+]
+}

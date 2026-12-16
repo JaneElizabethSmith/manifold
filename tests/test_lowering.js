@@ -171,6 +171,23 @@ test('function-blocks.ld keeps presets and lowers each pin by its role', () => {
   assert.ok(lowered.includes('? (c_both.QU) : (full)'), lowered);
 });
 
+test('split-tail-block-scope.ld matches the agreed lowered form', () => {
+  const actual = lowerExample('split-tail-block-scope.ld');
+  const expected = fs.readFileSync(
+    path.join(__dirname, 'lowering', 'split-tail-block-scope.lowered'),
+    'utf8',
+  );
+  assert.strictEqual(actual, expected);
+});
+
+test('split-tail-block-scope.ld emits the main tail then side paths top-to-bottom', () => {
+  assert.deepStrictEqual(operationsOf(lowerExample('split-tail-block-scope.ld')), [
+    '? (ok_latch.Q1) : (motor_ok)',
+    '? (horn_latch.Q1) : (horn)',
+    '? (run_latch.Q1) : (run_lamp)',
+  ]);
+});
+
 // ------------------------------------------------------------- blocks and SCOPE
 
 test('a block first input is always named, even at the rail', () => {
@@ -256,6 +273,24 @@ test('a SPLIT side path is emitted after the main path', () => {
     'RUNG r\n\tXIC a;\n\tSPLIT\n\t\tOTE side;\n\tEND_SPLIT;\n\tOTE main;\nEND_RUNG;\n',
   );
   assert.deepStrictEqual(operationsOf(lowered), ['? (a) : (main)', '? (a) : (side)']);
+});
+
+test('consecutive SPLITs with a tail are emitted top-to-bottom like the editor', () => {
+  const lowered = lowerText(
+    'RUNG r\n\tXIC a;\n\tSPLIT\n\t\tOTE first;\n\tEND_SPLIT;\n\tSPLIT\n\t\tOTE second;\n\tEND_SPLIT;\n\tOTE main;\nEND_RUNG;\n',
+  );
+  assert.deepStrictEqual(operationsOf(lowered), [
+    '? (a) : (main)',
+    '? (a) : (second)',
+    '? (a) : (first)',
+  ]);
+});
+
+test('consecutive SPLITs without a tail stay in source order', () => {
+  const lowered = lowerText(
+    'RUNG r\n\tXIC a;\n\tSPLIT\n\t\tOTE first;\n\tEND_SPLIT;\n\tSPLIT\n\t\tOTE second;\n\tEND_SPLIT;\nEND_RUNG;\n',
+  );
+  assert.deepStrictEqual(operationsOf(lowered), ['? (a) : (first)', '? (a) : (second)']);
 });
 
 test('VAR declarations go to the states section', () => {

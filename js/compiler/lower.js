@@ -393,10 +393,7 @@
 
     if (spec.inputs.indexOf(el.pin) >= 0) {
       const result = lowerChain(el.body || [], null, allocator, blocks);
-      return {
-        ops: result.ops.concat([pinDrive(result.value || empty(), el.instance, el.pin)]),
-        deferred: result.deferred,
-      };
+      return { ops: result.ops.concat([pinDrive(result.value || empty(), el.instance, el.pin)]) };
     }
     if (spec.outputs.indexOf(el.pin) >= 0) {
       const result = lowerChain(
@@ -405,7 +402,7 @@
         allocator,
         blocks,
       );
-      return { ops: result.ops, deferred: result.deferred };
+      return { ops: result.ops };
     }
     throw new LowerError("block '" + el.instance + "' has no pin '" + el.pin + "'", el.line);
   }
@@ -413,15 +410,35 @@
   // Lower one series chain. `startValue` is the value arriving from the left,
   // or null at the rail.
   //
-  // A SPLIT side path is deferred: its operations are emitted after the main
-  // path, matching the SPLIT example in REFERENCE.md, which lists the main
-  // target before the side target.
+  // A SPLIT fan is emitted in the editor's top-to-bottom path order: the main
+  // tail stays on the main rung line and comes first, then the side paths as
+  // the editor stacks them. Consecutive SPLITs with a tail therefore appear in
+  // reverse source order; without a tail the first SPLIT keeps the main line
+  // and source order is unchanged.
   function lowerChain(elements, startValue, allocator, blocks) {
     let value = startValue || null;
     const ops = [];
-    const deferred = [];
 
-    for (const el of elements) {
+    for (let i = 0; i < elements.length; i++) {
+      const el = elements[i];
+      if (el.type === 'Split') {
+        const splits = [];
+        while (i < elements.length && elements[i].type === 'Split') splits.push(elements[i++]);
+        const fanStart = value;
+        const sideResults = splits.map((sp) =>
+          lowerChain(sp.body || [], fanStart, allocator, blocks),
+        );
+        const tail = elements.slice(i);
+        if (tail.length) {
+          const tailResult = lowerChain(tail, fanStart, allocator, blocks);
+          value = tailResult.value;
+          ops.push(...tailResult.ops);
+          for (let k = sideResults.length - 1; k >= 0; k--) ops.push(...sideResults[k].ops);
+        } else {
+          for (const result of sideResults) ops.push(...result.ops);
+        }
+        break;
+      }
       switch (el.type) {
         case 'Contact':
           value = and(value, contactExpr(el, allocator));
@@ -460,15 +477,9 @@
           for (const branch of el.branches) {
             const result = lowerChain(branch.body, value, allocator, blocks);
             ops.push(...result.ops);
-            deferred.push(...result.deferred);
             branchValues.push(result.value || value || empty());
           }
           value = joinValues((el.join && el.join.op) || 'OR', branchValues);
-          break;
-        }
-        case 'Split': {
-          const result = lowerChain(el.body, value, allocator, blocks);
-          deferred.push(...result.ops, ...result.deferred);
           break;
         }
         case 'Timer':
@@ -483,7 +494,6 @@
         case 'Scope': {
           const result = lowerScope(el, allocator, blocks);
           ops.push(...result.ops);
-          deferred.push(...result.deferred);
           break;
         }
         default:
@@ -491,14 +501,14 @@
       }
     }
 
-    return { value, ops, deferred };
+    return { value, ops };
   }
 
   function lowerRung(rung, addState) {
     const allocator = makeAllocator(rung.name, addState || function () {});
     const blocks = new Map();
     const result = lowerChain(rung.body || [], null, allocator, blocks);
-    return result.ops.concat(result.deferred);
+    return result.ops;
   }
 
   // ----------------------------------------------------------- declarations
