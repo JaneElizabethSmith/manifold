@@ -328,7 +328,11 @@
     RS: blockPins(['S', 'R1'], ['Q1'], 'S', 'Q1'),
   };
 
+  // A literal attached to a pin is a set, keeping the affected pin on the
+  // left; a wire, block output or empty path drives the pin from the left.
   function pinDrive(value, instance, pin) {
+    if (value.kind === 'literal')
+      return instance + '.' + pin + ' <| ' + print(value, null, 'right');
     return print(value, null, 'right') + ' |> ' + instance + '.' + pin;
   }
 

@@ -12,15 +12,14 @@ the keyword tables are in `specification/REFERENCE.md`.
 
 The remaining examples are taken in this order:
 
-1. `function-blocks.ld`
-2. `split-tail-block-scope.ld`
-3. `branches-splits.ld`
-4. `scope-ladder.ld`
-5. `join-numeric.ld`
-6. `variable-highlight.ld`
+1. `split-tail-block-scope.ld`
+2. `branches-splits.ld`
+3. `scope-ladder.ld`
+4. `join-numeric.ld`
+5. `variable-highlight.ld`
 
 Locked pairs: `not-element`, `numeric-rung`, `iec-contacts-coils`, `join-or`,
-`block-pin-boundaries`.
+`block-pin-boundaries`, `function-blocks`.
 
 For each one:
 
@@ -51,7 +50,11 @@ For each one:
 - A `SPLIT` side path is emitted after the main path, following the `SPLIT`
   example in `REFERENCE.md` (`? (a) : (led1, led2)` lists the main `led1` first).
 - Boolean coils use the short form `? (c) : (x)`, not `? (c) : (x <| c)`.
-- Block pins are always named: `value |> first_block.CU`, `value |> timer1.IN`.
+- Block pins are always named. The operator shows the role:
+  - `value |> block.pin` drives a pin from a wire, block output or `...`
+    (for example `value |> first_block.CU`, `value |> timer1.IN`);
+  - `block.pin <| literal` sets a pin to a literal value, keeping the affected
+    pin on the left (for example `t_on.PT <| T#2s`).
   Bare `|>` is source sugar and is never emitted.
 - `NMI`...`NMO` fold into one expression; there are no accumulator temporaries.
 - Parentheses are precedence-minimal, like `x <| a + b * c` in `REFERENCE.md`.

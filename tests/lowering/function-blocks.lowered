@@ -1,0 +1,37 @@
+{
+inputs: [start_pb:bool, pulse:bool, clear:bool, set_pb:bool, reset_pb:bool],
+states: [t_on:ton := T#2s, t_off:tof := T#2s, t_pulse:tp := T#500ms, t_ret:tonr := T#10s, t_offr:tofr := T#3s, t_rto:rto := T#5s, t_rtor:rtor := T#5s, c_up:ctu, c_down:ctd, c_both:ctud, rt:r_trig, ft:f_trig, latch_sr:sr, latch_rs:rs],
+outputs: [lamp:bool, full:bool, latched:bool],
+operations: [
+start_pb |> t_on.IN
+t_on.PT <| T#2s
+t_on.Q |> t_off.IN
+t_off.PT <| T#2s
+t_off.Q |> t_pulse.IN
+t_pulse.PT <| T#500ms
+? (t_pulse.Q) : (lamp)
+start_pb |> t_ret.IN
+t_ret.PT <| T#10s
+t_ret.Q |> t_offr.IN
+t_offr.PT <| T#3s
+t_offr.Q |> t_rto.IN
+t_rto.PT <| T#5s
+t_rto.Q |> t_rtor.IN
+t_rtor.PT <| T#5s
+pulse |> c_up.CU
+c_up.PV <| 10
+c_up.Q |> c_down.CD
+c_down.PV <| 10
+c_down.Q |> c_both.CU
+clear |> c_both.CD
+c_both.PV <| 10
+? (c_both.QU) : (full)
+start_pb |> rt.CLK
+rt.Q |> ft.CLK
+set_pb |> latch_sr.S1
+reset_pb |> latch_sr.R
+latch_sr.Q1 |> latch_rs.S
+reset_pb |> latch_rs.R1
+? (latch_rs.Q1) : (latched)
+]
+}

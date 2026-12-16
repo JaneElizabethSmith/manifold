@@ -198,8 +198,8 @@ A diagram is a list of block calls. Wires carry values, and every block runs onc
 - The same output pin may be written to several variables: `sum1(in1 := a, in2 := b, out => q1, out => q2);`.
 - The transpiler sorts blocks by their connections. Blocks that do not depend on each other keep their text order.
 - An unconnected input uses the default declared in the `.decl` file, otherwise `0` or `false`.
-- A literal is allowed on a pin and lowers to `block.pin <| literal`.
-- Every pin drive names its pin: `value |> block.pin`. The first input pin of a timer is `.IN`; of a counter, `.CU` (CTU/CTUD) or `.CD` (CTD); of a trigger, `.CLK`.
+- A literal is allowed on a pin and lowers to `block.pin <| literal`. `|>` drives a pin from a value or wire, while `<|` sets a variable or pin with the affected name on the left.
+- Every pin input names its pin: `value |> block.pin` drives it, or `block.pin <| literal` sets it. The first input pin of a timer is `.IN`; of a counter, `.CU` (CTU/CTUD) or `.CD` (CTD); of a trigger, `.CLK`.
 - A feedback loop is legal only through a block that keeps state. The transpiler detects it and adds a comment saying which wire reads the previous scan. A loop with no stateful block is an error.
 - Inputs are printed before outputs when the editor rewrites a call.
 

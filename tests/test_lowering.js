@@ -153,13 +153,42 @@ test('block-pin-boundaries.ld names every pin drive and chains the first outputs
   );
 });
 
+test('function-blocks.ld matches the agreed lowered form', () => {
+  const actual = lowerExample('function-blocks.ld');
+  const expected = fs.readFileSync(path.join(__dirname, 'lowering', 'function-blocks.lowered'), 'utf8');
+  assert.strictEqual(actual, expected);
+});
+
+test('function-blocks.ld keeps presets and lowers each pin by its role', () => {
+  const lowered = lowerExample('function-blocks.ld');
+  assert.ok(lowered.includes('t_on:ton := T#2s'), lowered);
+  assert.ok(lowered.includes('c_both:ctud'), lowered);
+  assert.ok(lowered.includes('start_pb |> t_on.IN'), lowered);
+  assert.ok(lowered.includes('t_on.PT <| T#2s'), lowered);
+  assert.ok(lowered.includes('pulse |> c_up.CU'), lowered);
+  assert.ok(lowered.includes('c_up.PV <| 10'), lowered);
+  assert.ok(lowered.includes('clear |> c_both.CD'), lowered);
+  assert.ok(lowered.includes('? (c_both.QU) : (full)'), lowered);
+});
+
 // ------------------------------------------------------------- blocks and SCOPE
 
 test('a block first input is always named, even at the rail', () => {
   const lowered = lowerText('RUNG r\n\tXIC a;\n\tTON t1(PT := T#2s);\n\tOTE y;\nEND_RUNG;\n');
   assert.ok(lowered.includes('a |> t1.IN'), lowered);
-  assert.ok(lowered.includes('T#2s |> t1.PT'), lowered);
+  assert.ok(lowered.includes('t1.PT <| T#2s'), lowered);
   assert.ok(lowered.includes('? (t1.Q) : (y)'), lowered);
+});
+
+test('a literal pin argument is set with <|, keeping the pin on the left', () => {
+  const lowered = lowerText(
+    'RUNG r\n\tXIC a;\n\tCTU c1(R := FALSE, PV := 10);\n\tOTE full;\nEND_RUNG;\n',
+  );
+  assert.ok(lowered.includes('a |> c1.CU'), lowered);
+  assert.ok(lowered.includes('c1.R <| FALSE'), lowered);
+  assert.ok(lowered.includes('c1.PV <| 10'), lowered);
+  assert.ok(!lowered.includes('FALSE |> c1.R'), lowered);
+  assert.ok(!lowered.includes('10 |> c1.PV'), lowered);
 });
 
 test('a SCOPE input pin drives its pin and an output pin is read', () => {
@@ -175,7 +204,7 @@ test('a block call named argument becomes its own named pin drive', () => {
   const lowered = lowerText('RUNG r\n\tCTUD c(CD := clear, PV := 10);\nEND_RUNG;\n');
   assert.ok(lowered.includes('... |> c.CU'), lowered);
   assert.ok(lowered.includes('clear |> c.CD'), lowered);
-  assert.ok(lowered.includes('10 |> c.PV'), lowered);
+  assert.ok(lowered.includes('c.PV <| 10'), lowered);
 });
 
 test('a block first input cannot also be a named argument', () => {

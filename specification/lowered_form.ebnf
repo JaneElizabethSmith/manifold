@@ -32,10 +32,10 @@ ternary      = "?" , "(" , cond_list , ")" , ":" , target_group ,
 target_group = "(" , ( control | target , { "," , target } ) , ")" ;
 control      = "#" | "$" | "@" ;                                       (* break, continue, return *)
 target       = qualified_name , [ "'" | '"' ]                          (* x = write bool, x' = set, x" = reset *)
-             | qualified_name , "<|" , expr                            (* x <| expr = write a number or value *)
-             | expr , "|>" , pin_ref ;                                (* v |> block.pin = drive a named function block pin *)
+             | qualified_name , "<|" , expr                            (* target <| value = set a variable or pin *)
+             | expr , "|>" , pin_ref ;                                (* value |> block.pin = drive a pin from a wire *)
 
-write        = qualified_name , "<|" , expr ;                          (* unconditional write *)
+write        = qualified_name , "<|" , expr ;                          (* unconditional set *)
 wiring       = pipe_list ;                                            (* unconditional pin wiring *)
 
 for_loop     = "<" , identifier , "," , expr , "," , expr , [ "," , expr ] , ">" , body ;
@@ -167,7 +167,13 @@ pin_ref      = qualified_name , "." , identifier ;                    (* instanc
      block( in1 := a, in2 := b );    -> (a |> block.in1), (b |> block.in2)
      block( kp := 2.5 );             -> block.kp <| 2.5      (literal on a pin)
      y := block.out;                 -> y <| block.out
-     Every pin drive in the lowered form names its pin (pin_ref: instance.pin).
+     Every pin input in the lowered form names its pin (pin_ref: instance.pin).
+     The operator shows the role:
+       value |> block.pin    drive a pin from a wire, block output or empty path
+       block.pin <| literal  set a pin to a literal value
+     |> "drives": the driving value stays on the left in signal-flow order.
+     <| "sets": the affected variable or pin stays on the left, as with :=,
+     so a hard value such as T#5s does not lead the line.
      Readable IL's bare |> is source-only sugar for the block's first input
      pin (timers: .IN, CTU/CTUD: .CU, CTD: .CD) and lowers to the named form:
        start_pb |> timer1  ->  start_pb |> timer1.IN
