@@ -1,0 +1,16 @@
+{
+inputs: [part_in:bool, part_out:bool, reset_pb:bool, manual_unload:bool],
+states: [bay:ctud, latch1:sr],
+outputs: [bay_full:bool, bay_empty:bool, not_empty_lamp:bool],
+operations: [
+part_in |> bay.CU
+bay.PV <| 10
+part_out |> bay.CD
+reset_pb |> bay.R
+? (bay.QU) : (bay_full)
+? (bay.QD) : (bay_empty)
+part_in |> latch1.S1
+reset_pb | manual_unload |> latch1.R
+? (latch1.Q1) : (not_empty_lamp)
+]
+}

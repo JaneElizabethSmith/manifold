@@ -210,6 +210,29 @@ test('branches-splits.ld folds the branch group and keeps the fan top-to-bottom'
   ]);
 });
 
+test('scope-ladder.ld matches the agreed lowered form', () => {
+  const actual = lowerExample('scope-ladder.ld');
+  const expected = fs.readFileSync(
+    path.join(__dirname, 'lowering', 'scope-ladder.lowered'),
+    'utf8',
+  );
+  assert.strictEqual(actual, expected);
+});
+
+test('scope-ladder.ld lowers SCOPE input and output pins to named pins', () => {
+  const lowered = lowerExample('scope-ladder.ld');
+  assert.ok(lowered.includes('bay:ctud'), lowered);
+  assert.ok(lowered.includes('part_in |> bay.CU'), lowered);
+  assert.ok(lowered.includes('bay.PV <| 10'), lowered);
+  assert.ok(lowered.includes('part_out |> bay.CD'), lowered);
+  assert.ok(lowered.includes('reset_pb |> bay.R'), lowered);
+  assert.ok(lowered.includes('? (bay.QU) : (bay_full)'), lowered);
+  assert.ok(lowered.includes('? (bay.QD) : (bay_empty)'), lowered);
+  assert.ok(lowered.includes('part_in |> latch1.S1'), lowered);
+  assert.ok(lowered.includes('reset_pb | manual_unload |> latch1.R'), lowered);
+  assert.ok(lowered.includes('? (latch1.Q1) : (not_empty_lamp)'), lowered);
+});
+
 // ------------------------------------------------------------- blocks and SCOPE
 
 test('a block first input is always named, even at the rail', () => {
