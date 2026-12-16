@@ -1,6 +1,6 @@
 # Project roadmap and architectural recommendations
 
-This document records the recommended development order and future architectural considerations for the IEC language editor. It is a planning guide, not a promise that every item will be implemented, and it does not replace the language specifications in `specification/` or the implementation checklist in [TODO.md](TODO.md).
+This document records the recommended development order and future architectural considerations for the IEC language editor. It is a planning guide, not a promise that every item will be implemented, and it does not replace the language specifications in `specification/` or the implementation checklist in [TODO.md](TODO.md). It owns direction: why the work is ordered this way. Concrete tasks and open decisions live in [TODO.md](TODO.md).
 
 ## Current objective: graphical-editor MVP
 

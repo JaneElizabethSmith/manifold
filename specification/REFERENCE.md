@@ -145,10 +145,10 @@ Member selection uses dot notation for both structure values and function-block 
 | **Keyword** | **IL** | **Lowered** |
 |-------------|--------|-------------|
 | XIC, XIO, OTE | `XIC start_pb;`<br>`XIO stop_pb;`<br>`OTE motor;` | `? (start_pb & !stop_pb) : (motor)` |
-| XIP, XIN | `XIP start_pb;`<br>`OTE pulse;` | `? (start_pb^start_pb_p) : (pulse)` |
+| XIP, XIN | `XIP start_pb;`<br>`OTE pulse;` | `? (start_pb^r._start_pb) : (pulse)` |
 | NOT | `XIC a;`<br>`NOT;`<br>`OTE y;` | `? (!(a)) : (y)` |
 | OTD | `XIC a;`<br>`OTD x;` | `? (!(a)) : (x)` |
-| OTP, OTN | `XIC a;`<br>`OTP x;` | `? ((a)^x_p) : (x)` |
+| OTP, OTN | `XIC a;`<br>`OTP x;` | `? ((a)^r.__x) : (x)` |
 | BRANCH | `BRANCH`<br>`XIC start_pb;`<br>`END_BRANCH;`<br>`BRANCH`<br>`XIC motor;`<br>`END_BRANCH;`<br>`XIO stop_pb;`<br>`OTE motor;` | `? ((start_pb \| motor) & !stop_pb) : (motor)` |
 | SPLIT | `XIC a;`<br>`SPLIT`<br>`OTE led2;`<br>`END_SPLIT;`<br>`OTE led1;` | `? (a) : (led1, led2)` |
 | OTL, OTU (set and reset coils) | `XIC a;`<br>`OTL motor;`<br>`XIC b;`<br>`OTU motor;` | `? (a) : (motor')`<br>`? (b) : (motor")` |
@@ -164,6 +164,8 @@ Member selection uses dot notation for both structure values and function-block 
 | JOIN | `NMI input_number;`<br>`BRANCH`<br>`ADD 5;`<br>`END_BRANCH;`<br>`BRANCH`<br>`MUL 2;`<br>`END_BRANCH;`<br>`JOIN ADD;`<br>`NMO out_num;` | `out_num <\| ((input_number + 5) + (input_number * 2))` |
 
 `NMI` loads the numeric accumulator shared as the starting value for each branch in a numeric JOIN group. `JOIN ADD`, `JOIN SUB`, `JOIN MUL` and `JOIN DIV` combine the resulting branch values; for `SUB` and `DIV`, the first branch is the initial left-hand value and later branches are applied in source order. `NMO` writes the final numeric accumulator. `JOIN OR` is the boolean alternative and combines boolean branch results; it is not a numeric operator. See `examples/join-numeric.ld` for the numeric operators and a comparison after a numeric JOIN, and `examples/join-or.ld` for boolean joins.
+
+The hidden-state names in the XIP/XIN and OTP/OTN rows (`r._start_pb`, `r.__x`) belong to rung `r`; the sharing, numbering and dotted-operand flattening rules are in [`tests/lowering/README.md`](../tests/lowering/README.md).
 
 ## SCOPE (function block pins)
 

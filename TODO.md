@@ -2,6 +2,8 @@
 
 > **Current project focus:** deliver the graphical-editor MVP first. Compiler and runtime recommendations are recorded separately in [ROADMAP.md](ROADMAP.md); they are not all immediate TODOs.
 
+This file owns the work queue: concrete tasks, decisions and open questions. Direction and priority order live in [ROADMAP.md](ROADMAP.md).
+
 1. Block comments — implemented
 
 Block comments `(* ... *)` are preserved as structured AST comment entries and printed back by the canonical printer. The tokenizer reports unterminated comments and rejects nested block comments with a source location. The existing line-comment AST and printer behaviour remains unchanged.

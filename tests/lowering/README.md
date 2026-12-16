@@ -4,14 +4,30 @@ Each file here is the agreed lowered form of an example in `examples/`.
 `tests/test_lowering.js` compares the compiler output with the golden file
 byte for byte, so formatting is part of the contract.
 
+This file is the canonical home for the lowering workflow and the naming
+conventions. The language contract itself is `specification/lowered_form.ebnf`;
+the keyword tables are in `specification/REFERENCE.md`.
+
 ## Adding the next pair
 
-1. Pick the next example from the agreed order (see the lowering discussion in
-   `TODO.md` / the project notes).
-2. Write the lowered form by hand and agree on it before touching the compiler.
-3. Save it here as `<example-name>.lowered`.
-4. Add the comparison to `tests/test_lowering.js`.
-5. Extend `js/compiler/lower.js` only as far as that pair requires, keeping the
+The remaining examples are taken in this order:
+
+1. `block-pin-boundaries.ld`
+2. `function-blocks.ld`
+3. `split-tail-block-scope.ld`
+4. `branches-splits.ld`
+5. `scope-ladder.ld`
+6. `join-numeric.ld`
+7. `variable-highlight.ld`
+
+Locked pairs: `not-element`, `numeric-rung`, `iec-contacts-coils`, `join-or`.
+
+For each one:
+
+1. Write the lowered form by hand and agree on it before touching the compiler.
+2. Save it here as `<example-name>.lowered`.
+3. Add the comparison to `tests/test_lowering.js`.
+4. Extend `js/compiler/lower.js` only as far as that pair requires, keeping the
    rule general for the supported subset.
 
 ## Conventions fixed by the golden pairs
@@ -90,10 +106,12 @@ unambiguous. The printer must still respect both:
 ## Supported subset of the current slice
 
 Declarations: `VAR_INPUT`, `VAR_OUTPUT`, `VAR`.
-Elements: `XIC`, `XIO`, `NOT`, `OTE`, `OTD`, `OTL`, `OTU`, `BRANCH`/`JOIN OR`,
-`SPLIT`.
+Elements: `XIC`, `XIO`, `XIP`, `XIN`, `NOT`, `OTE`, `OTD`, `OTL`, `OTU`, `OTP`,
+`OTN`, `BRANCH`/`JOIN OR`, `SPLIT`.
 Numeric: `NMI`, `ADD`, `SUB`, `MUL`, `DIV`, `NMO`.
 Comparison: `EQ`, `NEQ`, `GRT`, `GEQ`, `LES`, `LEQ`.
+
+Blocks and `SCOPE` are the next slice and are not supported yet.
 
 Everything else raises `LowerError` with "not supported by this compiler
 version" rather than producing a guessed result.

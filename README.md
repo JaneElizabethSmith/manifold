@@ -190,6 +190,21 @@ ROADMAP.md                  where the project is going
 TODO.md                     the detailed to-do list
 ```
 
+Each fact has one canonical home; the other documents link to it or summarise it.
+
+| Question | Read |
+|---|---|
+| What the project is | `README.md` |
+| Where it is going, and why in that order | `ROADMAP.md` |
+| What to do next, and open decisions | `TODO.md` |
+| The language contract | `specification/REFERENCE.md` and the `specification/*.ebnf` grammars |
+| Code layout and invariants | `specification/ARCHITECTURE.md` |
+| The AST shape | `specification/AST.md` |
+| The lowering workflow and naming rules | `tests/lowering/README.md` |
+| IEC 61499 blocks | `specification/BLOCKS.md` |
+| The simulator language | `specification/MATHLANG.md` |
+| The real-time host setup | `specification/NIXOS_CONFIG.md` |
+
 ---
 
 ## Why build this?
