@@ -1,0 +1,16 @@
+{
+inputs: [start_pb:bool, stop_pb:bool, door_closed:bool, lamp_test:bool],
+states: [seal:bool, run_time:time := T#3s, t_run:ton, spare:bool, start_edge._start_pb:bool],
+outputs: [motor:bool, lamp:bool, warning:bool, ready:bool, started:bool],
+operations: [
+? ((start_pb | seal) & !stop_pb & door_closed) : (seal)
+seal |> t_run.IN
+run_time |> t_run.PT
+? (t_run.Q) : (motor)
+? (motor) : (lamp)
+? (lamp_test) : (lamp)
+? (start_pb & !door_closed) : (warning)
+? (start_pb^start_edge._start_pb) : (started)
+? (!motor & door_closed) : (ready)
+]
+}

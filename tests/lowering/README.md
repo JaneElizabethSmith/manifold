@@ -10,13 +10,11 @@ the keyword tables are in `specification/REFERENCE.md`.
 
 ## Adding the next pair
 
-The remaining examples are taken in this order:
-
-1. `variable-highlight.ld`
+There are no remaining ladder examples in the current lowering slice.
 
 Locked pairs: `not-element`, `numeric-rung`, `iec-contacts-coils`, `join-or`,
 `block-pin-boundaries`, `function-blocks`, `split-tail-block-scope`,
-`branches-splits`, `scope-ladder`, `join-numeric`.
+`branches-splits`, `scope-ladder`, `join-numeric`, `variable-highlight`.
 
 For each one:
 

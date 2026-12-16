@@ -252,6 +252,27 @@ test('join-numeric.ld folds each numeric JOIN left to right', () => {
   ]);
 });
 
+test('variable-highlight.ld matches the agreed lowered form', () => {
+  const actual = lowerExample('variable-highlight.ld');
+  const expected = fs.readFileSync(
+    path.join(__dirname, 'lowering', 'variable-highlight.lowered'),
+    'utf8',
+  );
+  assert.strictEqual(actual, expected);
+});
+
+test('variable-highlight.ld preserves presets, edge state, and block pins', () => {
+  const lowered = lowerExample('variable-highlight.ld');
+  assert.ok(lowered.includes('run_time:time := T#3s'), lowered);
+  assert.ok(lowered.includes('start_edge._start_pb:bool'), lowered);
+  assert.ok(lowered.includes('seal |> t_run.IN'), lowered);
+  assert.ok(lowered.includes('run_time |> t_run.PT'), lowered);
+  assert.ok(
+    lowered.includes('? ((start_pb | seal) & !stop_pb & door_closed) : (seal)'),
+    lowered,
+  );
+});
+
 // ------------------------------------------------------------- blocks and SCOPE
 
 test('a block first input is always named, even at the rail', () => {
