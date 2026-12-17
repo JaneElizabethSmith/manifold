@@ -120,7 +120,9 @@ copy(in := in, out => previous);
 It simply copies the input value to the output target in the same scan and lowers directly to an
 assignment (`out <| previous`, `previous <| in`). Multiple `copy` calls are allowed; its only pins
 are `in` and `out`. Stateful behavior comes from the surrounding function block's persistent
-internal `VAR`s, not from `copy`.
+internal `VAR`s, not from `copy`. Repeated direct calls stay visually distinct in the diagram
+without source numbering; the renderer and layout metadata use internal call keys (`copy#1`,
+`copy#2`, ...) while displaying the plain `copy` label.
 
 ### Function blocks
 

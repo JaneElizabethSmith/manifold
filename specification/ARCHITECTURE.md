@@ -337,6 +337,14 @@ the function unit's `states` section and are call-scoped scratch variables disca
 returns; function callers get no generated state from the function. Function bodies are checked to
 contain no stateful blocks, function-block instances or recursive calls.
 
+Repeated direct FBD calls (such as two `copy` calls in `delay_real`) share a visible name but
+receive internal per-call keys (`name#1`, `name#2`, ...) from `diagramCallKeys` in
+`js/render/fbd-layout.js`. The renderer and free-layout sidecar use those keys for block boxes,
+pin references, saved positions, wire routes and redraws, while the visible block label stays the
+source call name; unique calls keep their plain name as the key. Output assignments reference their
+block object directly, so each call's `out` target is anchored to that call's own output pin instead
+of a same-named sibling.
+
 Custom `FUNCTION_BLOCK` source files likewise lower to standalone units with the same
 `inputs`/`states`/`outputs`/`operations` shape; `lowerFunctionBlock` is exported and `lowerProgram`
 dispatches a FUNCTION_BLOCK wrapper to it. `VAR_INPUT`/`VAR_OUTPUT` fill inputs/outputs, while internal

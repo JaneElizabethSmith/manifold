@@ -6,9 +6,10 @@
  * element by that number, so most lookups take a line.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else (root.IEC = root.IEC || {}).astQuery = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports)
+    module.exports = factory(require('../render/fbd-layout.js'));
+  else (root.IEC = root.IEC || {}).astQuery = factory(root.IEC.fbdLayout || {});
+})(typeof self !== 'undefined' ? self : this, function (layoutMeta) {
   'use strict';
 
   const itemsOfType = (ast, type) => ast.items.filter((it) => it.type === type);
@@ -298,11 +299,16 @@
   /** The block call named `name`, as { d: diagram, s: call }. */
   function callNamed(ast, name) {
     let r = null;
-    diagramsOf(ast).forEach((d) =>
-      d.body.forEach((s) => {
-        if (s.type === 'FbCall' && s.name === name) r = { d, s };
-      }),
-    );
+    diagramsOf(ast).forEach((d) => {
+      const keys = layoutMeta && typeof layoutMeta.diagramCallKeys === 'function'
+        ? layoutMeta.diagramCallKeys(d)
+        : [];
+      d.body.forEach((s, index) => {
+        if (s.type !== 'FbCall') return;
+        const key = keys[index] || s.name;
+        if (s.name === name || key === name) r = { d, s };
+      });
+    });
     return r;
   }
 

@@ -93,13 +93,19 @@
     return { family: 'other', ref };
   }
 
+  /** Accept either a source instance name or an internal repeated-call key (`copy#2`). */
+  function rawBlockName(name) {
+    return String(name || '').replace(/#\d+$/, '');
+  }
+
   /** Infer an FBD/LD block or function pin's declared type. */
   function pinType(ast, instance, pin, direction, resolveType) {
-    const declaration = q.findDecl(ast, instance);
+    const baseName = rawBlockName(instance);
+    const declaration = q.findDecl(ast, baseName);
     const declaredType = declaration && stripArrays(declaration.typeRef);
     let custom = declaredType ? q.findType(ast, declaredType, resolveType) : null;
     if (!custom && !declaration && typeof resolveType === 'function') {
-      const resolved = resolveType(instance);
+      const resolved = resolveType(baseName);
       if (resolved && resolved.type === 'FunctionDecl') custom = resolved;
     }
     if (custom && custom.type === 'FunctionBlockDecl') {
@@ -127,7 +133,7 @@
 
     let type = declaredType;
     if (!type) {
-      const call = q.instanceCall(ast, instance);
+      const call = q.instanceCall(ast, baseName);
       type = call && call.s ? String(call.s.op || '').toLowerCase() : '';
     }
     const conversion = /^([a-z]+)_to_([a-z]+)$/i.exec(type || '');
@@ -450,9 +456,14 @@
     }
 
     function diagramForBlock(ast, blockName) {
-      return q.diagramsOf(ast).find((diagram) =>
-        diagram.body.some((statement) => statement.type === 'FbCall' && statement.name === blockName),
-      ) || null;
+      return q.diagramsOf(ast).find((diagram) => {
+        const keys = layoutMeta.diagramCallKeys(diagram);
+        return diagram.body.some(
+          (statement, index) =>
+            statement.type === 'FbCall' &&
+            (statement.name === blockName || keys[index] === blockName),
+        );
+      }) || null;
     }
 
     function diagramMeta(name) {

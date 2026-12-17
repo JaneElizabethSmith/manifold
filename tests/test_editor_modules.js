@@ -592,6 +592,16 @@ test('queries: declarations and diagram lookups', () => {
   assert.strictEqual(q.nameOf(q.callNamed(ast, 'lim1').s), 'lim1');
 });
 
+test('queries: repeated direct FBD calls are addressable by internal key', () => {
+  const ast = parse(`DIAGRAM d
+	copy(in := previous, out => out);
+	copy(in := in, out => previous);
+END_DIAGRAM;
+`);
+  assert.strictEqual(q.callNamed(ast, 'copy#1').s.line, 2);
+  assert.strictEqual(q.callNamed(ast, 'copy#2').s.line, 3);
+});
+
 // ---------- edits ----------
 
 test('edits: removeFbdStatement removes a block with its wires and declaration', () => {

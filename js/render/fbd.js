@@ -68,24 +68,36 @@
 
   /**
    * FbCall statements become blocks. Each output wired to a variable inside a call
-   * (`pin => variable`) becomes an entry of `assigns`: { target, value: 'block.pin', line, pin }.
+   * (`pin => variable`) becomes an entry of `assigns`: { block, target, value: 'block.pin', line, pin }.
+   * Repeated direct calls share a visible name but get distinct internal keys.
    */
   function collectBlocks(d) {
     const blocks = [];
     const byName = {};
     const assigns = [];
+    const callKeys = layoutMeta.diagramCallKeys(d);
+    const nameCounts = new Map();
     d.body.forEach((s) => {
-      if (s.type === 'FbCall') {
-        const b = { n: s.name, node: s, args: {} };
-        s.args.forEach((a) => {
-          b.args[a.name] = a.value;
+      if (s.type === 'FbCall') nameCounts.set(s.name, (nameCounts.get(s.name) || 0) + 1);
+    });
+    d.body.forEach((s, index) => {
+      if (s.type !== 'FbCall') return;
+      const key = callKeys[index] || s.name;
+      const b = { n: s.name, key, node: s, args: {} };
+      s.args.forEach((a) => {
+        b.args[a.name] = a.value;
+      });
+      blocks.push(b);
+      if ((nameCounts.get(s.name) || 0) === 1) byName[s.name] = b;
+      (s.outputs || []).forEach((o) => {
+        assigns.push({
+          block: b,
+          target: o.target,
+          value: `${s.name}.${o.name}`,
+          line: s.line,
+          pin: o.name,
         });
-        blocks.push(b);
-        byName[s.name] = b;
-        (s.outputs || []).forEach((o) => {
-          assigns.push({ target: o.target, value: `${s.name}.${o.name}`, line: s.line, pin: o.name });
-        });
-      }
+      });
     });
     return { blocks, byName, assigns };
   }
@@ -113,7 +125,9 @@
         if (m && m.b === b && outs.indexOf(m.pin) < 0) outs.push(m.pin);
       };
       blocks.forEach((c) => Object.keys(c.args).forEach((p) => noteUse(c.args[p])));
-      assigns.forEach((a) => noteUse(a.value));
+      assigns.forEach((a) => {
+        if (a.block === b && outs.indexOf(a.pin) < 0) outs.push(a.pin);
+      });
       b.ins = ins;
       b.outs = outs;
       b.type = types[b.n] || '?';
@@ -135,15 +149,15 @@
 
   /** Marks the edges that close a loop (`e.back = true`); they are drawn as "previous scan" wires. */
   function markFeedbackEdges(blocks, edges, opts) {
-    const state = {}; // block name -> 1 while on the DFS path, 2 when finished
+    const state = {}; // block key -> 1 while on the DFS path, 2 when finished
     const visit = (b) => {
-      state[b.n] = 1;
+      state[b.key] = 1;
       edges.forEach((e) => {
         if (e.to !== b) return;
-        if (state[e.from.n] === 1) e.back = true;
-        else if (!state[e.from.n]) visit(e.from);
+        if (state[e.from.key] === 1) e.back = true;
+        else if (!state[e.from.key]) visit(e.from);
       });
-      state[b.n] = 2;
+      state[b.key] = 2;
     };
     const keepsState = (b) => statefulness.isStatefulType(b.type, opts);
     // Starting from the stateful blocks makes their outgoing wires the ones that become "back" wires.
@@ -151,7 +165,7 @@
       .filter(keepsState)
       .concat(blocks.filter((b) => !keepsState(b)))
       .forEach((b) => {
-        if (!state[b.n]) visit(b);
+        if (!state[b.key]) visit(b);
       });
   }
 
@@ -159,13 +173,13 @@
   function assignLayers(blocks, edges) {
     const depthOf = {};
     const depth = (b) => {
-      if (depthOf[b.n] !== undefined) return depthOf[b.n];
-      depthOf[b.n] = 0;
+      if (depthOf[b.key] !== undefined) return depthOf[b.key];
+      depthOf[b.key] = 0;
       let m = 0;
       edges.forEach((e) => {
         if (e.to === b && !e.back) m = Math.max(m, depth(e.from) + 1);
       });
-      return (depthOf[b.n] = m);
+      return (depthOf[b.key] = m);
     };
     const layers = [];
     blocks.forEach((b) => {
@@ -249,7 +263,7 @@
       normalizedRank = new Map();
       ordered.forEach((layer) => {
         layer.forEach((item, index) => {
-          normalizedRank.set(item.n, layer.length <= 1 ? 0.5 : index / (layer.length - 1));
+          normalizedRank.set(item.key, layer.length <= 1 ? 0.5 : index / (layer.length - 1));
         });
       });
     };
@@ -260,9 +274,9 @@
         const neighbors = edges
           .filter((edge) => !edge.back && (incoming ? edge.to === item : edge.from === item))
           .map((edge) => incoming ? edge.from : edge.to)
-          .filter((neighbor) => normalizedRank.has(neighbor.n));
+          .filter((neighbor) => normalizedRank.has(neighbor.key));
         const score = neighbors.length
-          ? neighbors.reduce((sum, neighbor) => sum + normalizedRank.get(neighbor.n), 0) / neighbors.length
+          ? neighbors.reduce((sum, neighbor) => sum + normalizedRank.get(neighbor.key), 0) / neighbors.length
           : null;
         return { item, index, score };
       });
@@ -309,14 +323,14 @@
 
     const positions = {};
     blocks.forEach((item) => {
-      positions[item.n] = {
+      positions[item.key] = {
         x: Math.max(FREE_BLOCK_MIN_X, Math.round(item.x + FREE_BLOCK_OFFSET_X)),
         y: Math.max(0, Math.round(item.y + FREE_BLOCK_OFFSET_Y)),
       };
     });
     // `right` lets the caller keep the VAR_OUTPUT column clear of the arranged blocks.
-    const right = Math.max(0, ...blocks.map((item) => positions[item.n].x + item.w));
-    return { positions, layers: layers.map((layer) => layer.map((item) => item.n)), height: H, right, outputColumnGap: FREE_OUTPUT_COLUMN_DEFAULT_GAP };
+    const right = Math.max(0, ...blocks.map((item) => positions[item.key].x + item.w));
+    return { positions, layers: layers.map((layer) => layer.map((item) => item.key)), height: H, right, outputColumnGap: FREE_OUTPUT_COLUMN_DEFAULT_GAP };
   }
 
   // ---------- drawing ----------
@@ -483,7 +497,7 @@
       const bx = x + b.x;
       const by = y + b.y;
       boxes +=
-        `<g class="fbd-block fbd-node" data-line="${b.node.line}" data-fbd-block="${esc(b.n)}" data-diagram="${esc(ctx.diagramName)}">` +
+        `<g class="fbd-block fbd-node" data-line="${b.node.line}" data-fbd-block="${esc(b.key)}" data-diagram="${esc(ctx.diagramName)}">` +
         hit(bx - 6, by - 6, b.w + 12, b.h + 12) +
         drawBlock(b, bx, by, { literal: (p, v) => !sourceOf(v) });
       boxes += '</g>';
@@ -493,21 +507,21 @@
 
   /** Outputs wired to variables (`pin => variable`): a short stub from the output pin, stacked when a pin has several. */
   function drawAssigns(ctx, x, y) {
-    const { assigns, edges, sourceOf, pinY } = ctx;
+    const { assigns, edges, pinY } = ctx;
     const slotsUsed = new Map(); // block -> { pin: next free slot }
     let out = '';
     assigns.forEach((a) => {
-      const m = sourceOf(a.value);
-      if (!m) return;
-      const fx = x + m.b.x + m.b.w;
-      const fy = pinY(y, m.b, m.b.outs, m.pin);
-      if (!slotsUsed.has(m.b)) slotsUsed.set(m.b, {});
-      const slots = slotsUsed.get(m.b);
+      const b = a.block;
+      if (!b) return;
+      const fx = x + b.x + b.w;
+      const fy = pinY(y, b, b.outs, a.pin);
+      if (!slotsUsed.has(b)) slotsUsed.set(b, {});
+      const slots = slotsUsed.get(b);
       // The first slot is taken when another block already reads this output.
-      if (slots[m.pin] === undefined) {
-        slots[m.pin] = edges.some((e) => e.from === m.b && e.fp === m.pin) ? 1 : 0;
+      if (slots[a.pin] === undefined) {
+        slots[a.pin] = edges.some((e) => e.from === b && e.fp === a.pin) ? 1 : 0;
       }
-      const n = slots[m.pin]++;
+      const n = slots[a.pin]++;
       out +=
         `<g data-line="${a.line}" data-out-pin="${a.pin}" data-out-target="${a.target}">` +
         hit(fx + 4, fy - 8 + n * 14, a.target.length * CHAR_W + 44, 16) +
@@ -522,7 +536,7 @@
 
   // ---------- free-layout drawing ----------
 
-  const wireKey = (edge) => layoutMeta.edgeKey(edge.from.n, edge.fp, edge.to.n, edge.tp);
+  const wireKey = (edge) => layoutMeta.edgeKey(edge.from.key, edge.fp, edge.to.key, edge.tp);
 
   function variableRows(slots, y) {
     const rows = new Map();
@@ -983,7 +997,7 @@
         const sx = x + VARIABLE_BAR_W;
         const tx = x + blockItem.x;
         const ty = ctx.pinY(y, blockItem, blockItem.ins, pin);
-        const key = layoutMeta.edgeKey('@input', value, blockItem.n, pin);
+        const key = layoutMeta.edgeKey('@input', value, blockItem.key, pin);
         const saved = ctx.meta.wires[key];
         const bends = saved && Array.isArray(saved.bends)
           ? saved.bends.map((point) => ({ x: x + point.x, y: y + point.y }))
@@ -998,13 +1012,15 @@
     });
     blocks.forEach((blockItem) => {
       blockItem.outs.forEach((pin) => {
-        const assignment = ctx.assigns.find((item) => outputNames.has(item.target) && item.value === `${blockItem.n}.${pin}`);
+        const assignment = ctx.assigns.find(
+          (item) => item.block === blockItem && item.pin === pin && outputNames.has(item.target),
+        );
         if (!assignment) return;
         const rowY = y + outputRows.get(assignment.target);
         const sx = x + blockItem.x + blockItem.w;
         const sy = ctx.pinY(y, blockItem, blockItem.outs, pin);
         const tx = x + rightBarX;
-        const key = layoutMeta.edgeKey(blockItem.n, pin, '@output', assignment.target);
+        const key = layoutMeta.edgeKey(blockItem.key, pin, '@output', assignment.target);
         const saved = ctx.meta.wires[key];
         const bends = saved && Array.isArray(saved.bends)
           ? saved.bends.map((point) => ({ x: x + point.x, y: y + point.y }))
@@ -1202,7 +1218,7 @@
     ctx.blocks.forEach((b) => {
       const bx = x + b.x;
       const by = y + b.y;
-      out += `<g class="fbd-block fbd-node" data-line="${b.node.line}" data-fbd-block="${esc(b.n)}" data-diagram="${esc(ctx.diagramName)}" data-x="${b.x}" data-y="${b.y}" data-min-x="${FREE_BLOCK_MIN_X}" data-max-x="${Math.max(FREE_BLOCK_MIN_X, ctx.rightBarX - FREE_OUTPUT_COLUMN_MIN_GAP - b.w)}">` +
+      out += `<g class="fbd-block fbd-node" data-line="${b.node.line}" data-fbd-block="${esc(b.key)}" data-diagram="${esc(ctx.diagramName)}" data-x="${b.x}" data-y="${b.y}" data-min-x="${FREE_BLOCK_MIN_X}" data-max-x="${Math.max(FREE_BLOCK_MIN_X, ctx.rightBarX - FREE_OUTPUT_COLUMN_MIN_GAP - b.w)}">` +
         hit(bx - 6, by - 6, b.w + 12, b.h + 12) +
         drawBlock(b, bx, by, {
           literal: (pin, value) => !ctx.sourceOf(value) && !inputNames.has(value),
@@ -1254,15 +1270,15 @@
       if (!meta.wires) meta.wires = {};
       const unplaced = [];
       blocks.forEach((b) => {
-        if (!meta.blocks[b.n]) {
-          meta.blocks[b.n] = { x: b.x + FREE_BLOCK_OFFSET_X, y: b.y + FREE_BLOCK_OFFSET_Y };
+        if (!meta.blocks[b.key]) {
+          meta.blocks[b.key] = { x: b.x + FREE_BLOCK_OFFSET_X, y: b.y + FREE_BLOCK_OFFSET_Y };
           unplaced.push(b);
         }
         // Older sidecars may contain blocks placed over the fixed input column.
         // Normalize them into the actual canvas so wires never need to cross it.
-        meta.blocks[b.n].x = Math.max(FREE_BLOCK_MIN_X, Number(meta.blocks[b.n].x) || FREE_BLOCK_MIN_X);
-        b.x = meta.blocks[b.n].x;
-        b.y = meta.blocks[b.n].y;
+        meta.blocks[b.key].x = Math.max(FREE_BLOCK_MIN_X, Number(meta.blocks[b.key].x) || FREE_BLOCK_MIN_X);
+        b.x = meta.blocks[b.key].x;
+        b.y = meta.blocks[b.key].y;
       });
       const rightOf = (list) => Math.max(0, ...list.map((b) => b.x + b.w));
 
@@ -1281,7 +1297,7 @@
         const limit = columnX - FREE_OUTPUT_COLUMN_MIN_GAP - b.w;
         if (b.x > limit) {
           b.x = Math.max(FREE_BLOCK_MIN_X, limit);
-          meta.blocks[b.n].x = b.x;
+          meta.blocks[b.key].x = b.x;
         }
       });
       // If even the leftmost legal placement cannot fit, the column yields.

@@ -153,16 +153,19 @@
     const outputTarget = o.outputTarget || (() => null);
     const mark = o.ld ? ' data-ld="1"' : '';
     const attr = (value) => svg.esc(value).replace(/"/g, '&quot;');
+    // `n` is the visible block/instance name; `key` is the internal identity. They
+    // differ only for repeated direct calls such as two `copy` statements.
+    const key = b.key || b.n;
     let s =
       rect('bx', bx, by, b.w, b.h, 3) +
-      `<text class="b" x="${bx + b.w / 2}" y="${by + 15}" text-anchor="middle" data-blockname="${attr(b.n)}">${svg.esc(b.n)}</text>` +
-      `<text class="m" x="${bx + b.w / 2}" y="${by + 28}" text-anchor="middle" data-blockname="${attr(b.n)}" data-blocktype="${attr(b.type)}">${svg.esc(b.type)}</text>`;
+      `<text class="b" x="${bx + b.w / 2}" y="${by + 15}" text-anchor="middle" data-blockname="${attr(key)}">${svg.esc(b.n)}</text>` +
+      `<text class="m" x="${bx + b.w / 2}" y="${by + 28}" text-anchor="middle" data-blockname="${attr(key)}" data-blocktype="${attr(b.type)}">${svg.esc(b.type)}</text>`;
     b.ins.forEach((p, i) => {
       const py = pinTop(by, i, b.insY);
       const v = b.args[p];
       s +=
         txt(bx + 8, py + 4, p, 'm', 'start') +
-        `<circle class="pin" data-b="${b.n}" data-p="${p}" data-d="i"${mark} cx="${bx}" cy="${py}" r="6"/>`;
+        `<circle class="pin" data-b="${attr(key)}" data-p="${p}" data-d="i"${mark} cx="${bx}" cy="${py}" r="6"/>`;
       if (v !== undefined && literal(p, v)) {
         const label = line(bx - 18, py, bx, py) + txt(bx - 24, py + 4, v, '', 'end');
         if (b.node && b.node.line) {
@@ -180,7 +183,7 @@
       const py = pinTop(by, i, b.outsY);
       s +=
         txt(bx + b.w - 8, py + 4, p, 'm', 'end') +
-        `<circle class="pin" data-b="${b.n}" data-p="${p}" data-d="o"${mark} cx="${bx + b.w}" cy="${py}" r="6"/>`;
+        `<circle class="pin" data-b="${attr(key)}" data-p="${p}" data-d="o"${mark} cx="${bx + b.w}" cy="${py}" r="6"/>`;
       const target = outputTarget(p);
       if (target && b.node && b.node.line) {
         // Continue the output pin horizontally: the assigned variable belongs on

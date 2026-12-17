@@ -19,6 +19,26 @@
     typeof value === 'number' && Number.isFinite(value) ? Math.max(-100000, Math.min(100000, value)) : fallback;
   const identifier = (value) => String(value || '').trim();
   const edgeKey = (from, fromPin, to, toPin) => `${from}.${fromPin}->${to}.${toPin}`;
+  // Direct calls (copy, functions) have no source-level instance name. Keep the
+  // visible name for names that occur once, and disambiguate repeated calls with
+  // an internal `name#N` key so layout metadata and DOM interaction stay distinct.
+  const CALL_KEY_SEP = '#';
+  function diagramCallKeys(diagram) {
+    const body = diagram && Array.isArray(diagram.body) ? diagram.body : [];
+    const totals = new Map();
+    body.forEach((statement) => {
+      if (!statement || statement.type !== 'FbCall') return;
+      totals.set(statement.name, (totals.get(statement.name) || 0) + 1);
+    });
+    const seen = new Map();
+    return body.map((statement) => {
+      if (!statement || statement.type !== 'FbCall') return null;
+      if ((totals.get(statement.name) || 0) <= 1) return statement.name;
+      const index = (seen.get(statement.name) || 0) + 1;
+      seen.set(statement.name, index);
+      return statement.name + CALL_KEY_SEP + index;
+    });
+  }
   const DEFAULT_VARIABLE_SLOTS = 20;
   const emptyDiagram = () => ({ layout: 'locked', blocks: {}, inputOrder: [], outputOrder: [], inputSlots: [], outputSlots: [], wires: {} });
 
@@ -183,23 +203,30 @@
           if (item.kind === 'VAR_OUTPUT' || item.kind === 'VAR_IN_OUT') outputVariables.add(variable.name);
         });
       });
+      const callKeys = diagramCallKeys(diagram);
+      const blockKeyAt = new Map();
       const sourceOf = (value) => {
         const match = /^([A-Za-z_]\w*)\.(\w+)$/.exec(String(value || ''));
         return match && blocks.has(match[1]) ? match : null;
       };
-      diagram.body.forEach((statement) => {
-        if (statement.type === 'FbCall') blocks.add(statement.name);
+      diagram.body.forEach((statement, index) => {
+        if (statement.type === 'FbCall') {
+          const key = callKeys[index] || statement.name;
+          blockKeyAt.set(statement, key);
+          blocks.add(key);
+        }
       });
       diagram.body.forEach((statement) => {
         if (statement.type === 'FbCall') {
+          const targetKey = blockKeyAt.get(statement) || statement.name;
           (statement.args || []).forEach((argument) => {
             const match = sourceOf(argument.value);
-            if (match) wires.add(edgeKey(match[1], match[2], statement.name, argument.name));
-            else if (inputVariables.has(argument.value)) wires.add(edgeKey('@input', argument.value, statement.name, argument.name));
+            if (match) wires.add(edgeKey(match[1], match[2], targetKey, argument.name));
+            else if (inputVariables.has(argument.value)) wires.add(edgeKey('@input', argument.value, targetKey, argument.name));
           });
           (statement.outputs || []).forEach((output) => {
             if (outputVariables.has(output.target))
-              wires.add(edgeKey(statement.name, output.name, '@output', output.target));
+              wires.add(edgeKey(targetKey, output.name, '@output', output.target));
           });
         }
       });
@@ -532,5 +559,5 @@
     return out;
   }
 
-  return { FORMAT, VERSION, DEFAULT_VARIABLE_SLOTS, edgeKey, emptyDiagram, normalizeDiagram, normalizeDocument, parse, serialize, syncWithAst, renameBlock, renameVariable, arrangeVariableSlots, moveVariableSlot, orthogonalizeRoute, isOrthogonalRoute, segmentMovementRange, moveOrthogonalSegment, insertOrthogonalBend };
+  return { FORMAT, VERSION, DEFAULT_VARIABLE_SLOTS, CALL_KEY_SEP, diagramCallKeys, edgeKey, emptyDiagram, normalizeDiagram, normalizeDocument, parse, serialize, syncWithAst, renameBlock, renameVariable, arrangeVariableSlots, moveVariableSlot, orthogonalizeRoute, isOrthogonalRoute, segmentMovementRange, moveOrthogonalSegment, insertOrthogonalBend };
 });

@@ -1019,6 +1019,51 @@ test('renderProgram draws the pure built-in copy helper without a declaration', 
   assert(svg.includes('data-b="copy" data-p="out" data-d="o"'));
   assert(svg.includes('data-out-pin="out" data-out-target="y"'));
 });
+test('delay-real body renders both copy calls distinctly with output stubs on their own blocks', () => {
+  const ast = IL.parse(fs.readFileSync(path.join(ROOT, 'examples', 'helpers', 'delay-real.fbd'), 'utf8'));
+  const svg = renderProgram(ast, { varBars: true });
+  assert(svg.includes('data-fbd-block="copy#1"'), 'first copy call has its own internal key');
+  assert(svg.includes('data-fbd-block="copy#2"'), 'second copy call has its own internal key');
+  assert(svg.includes('data-b="copy#1" data-p="in"'));
+  assert(svg.includes('data-b="copy#2" data-p="out"'));
+  const pinY = (id) => {
+    const match = svg.match(
+      new RegExp(`<circle class="pin" data-b="${id}" data-p="out" data-d="o"[^>]*cy="([\\d.]+)"`),
+    );
+    assert(match, `missing output pin for ${id}`);
+    return Number(match[1]);
+  };
+  const assignY = (line) => {
+    const match = svg.match(
+      new RegExp(`<g data-line="${line}" data-out-pin="out" data-out-target="[^"]+">[\\s\\S]*?<text[^>]*y="([\\d.]+)"`),
+    );
+    assert(match, `missing output assignment on line ${line}`);
+    return Number(match[1]);
+  };
+  assert(Math.abs(assignY(15) - (pinY('copy#1') + 4)) < 0.01, 'out belongs beside the first copy block');
+  assert(Math.abs(assignY(16) - (pinY('copy#2') + 4)) < 0.01, 'previous belongs beside the second copy block');
+  assert(svg.includes('>previous</text>') && svg.includes('>out</text>'));
+  assert(!/NaN|undefined/.test(svg));
+});
+
+test('free-layout delay-real keeps both copy calls at separate saved positions', () => {
+  const ast = IL.parse(fs.readFileSync(path.join(ROOT, 'examples', 'helpers', 'delay-real.fbd'), 'utf8'));
+  const document = { diagrams: { delay: { layout: 'free' } } };
+  const svg = renderProgram(ast, { varBars: true, nodes: true, layoutDocument: document });
+  const meta = document.diagrams.delay;
+  assert(meta.blocks['copy#1'] && meta.blocks['copy#2'], 'both repeated calls are seeded separately');
+  assert(
+    meta.blocks['copy#1'].x !== meta.blocks['copy#2'].x ||
+      meta.blocks['copy#1'].y !== meta.blocks['copy#2'].y,
+    'the two copy calls do not overlap',
+  );
+  assert(svg.includes('data-fbd-block="copy#1"') && svg.includes('data-fbd-block="copy#2"'));
+  assert(svg.includes('data-wire="copy#1.out-&gt;@output.out"'), 'first copy drives the out variable');
+  assert(svg.includes('data-wire="@input.in-&gt;copy#2.in"'), 'input drives the second copy');
+  const synced = fbdLayoutMeta.syncWithAst(document, ast).diagrams.delay;
+  assert(synced.blocks['copy#1'] && synced.blocks['copy#2'], 'metadata sync keeps distinct call keys');
+});
+
 test('function-block example: every new block shows its pins', () => {
   const { svg } = draw('function-blocks.fbd');
   assert(!/NaN|undefined/.test(svg));
