@@ -1434,12 +1434,29 @@
         const kwTok = expectKw(kind);
         const nameTok = expectIdent('a ' + kind.toLowerCase() + ' name');
         if (/^END_/.test(nameTok.text)) fail('expected a ' + kind.toLowerCase() + ' name', nameTok);
+        let returnType = null;
+        if (kind === 'FUNCTION' && isSym(peek(), ':')) {
+          const colon = next();
+          const typeLine = colon.line;
+          let text = '';
+          while (peek().type !== 'eof' && peek().line === typeLine) {
+            const t = peek();
+            if (isSym(t, ':=') || isSym(t, ';')) break;
+            next();
+            if (t.text.toLowerCase() === 'of') text += ' of ';
+            else if (t.text === ',') text += ', ';
+            else text += t.text;
+          }
+          if (!text) fail('expected a return type after ":"', colon);
+          returnType = text;
+        }
         const endKw = POU_END[kind];
         const node = meta(
           { type: 'Program', kind, name: nameTok.text, items: [] },
           kwTok,
           nameTok.trailing,
         );
+        if (returnType) node.returnType = returnType;
         while (!isKw(peek(), endKw)) {
           if (peek().type === 'eof') fail('missing ' + endKw);
           node.items.push(parseTopLevelItem());
@@ -1884,7 +1901,12 @@
 
     if (program.kind && program.name) {
       lead(program, 0);
-      out.push(tail(program.kind + ' ' + program.name, program.trailing));
+      const header =
+        program.kind +
+        ' ' +
+        program.name +
+        (program.kind === 'FUNCTION' && program.returnType ? ' : ' + program.returnType : '');
+      out.push(tail(header, program.trailing));
       const outer = out;
       const body = [];
       out = body;

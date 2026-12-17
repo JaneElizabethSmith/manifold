@@ -1,0 +1,28 @@
+TYPE machine_state_t : (
+	stopped,
+	starting,
+	running,
+	faulted
+);
+END_TYPE;
+
+TYPE plant_sensor_t : STRUCT
+	value : real;
+	label : string[40];
+END_STRUCT;
+END_TYPE;
+
+TYPE plant_t : STRUCT
+	sensors : array[0..1] of plant_sensor_t;
+END_STRUCT;
+END_TYPE;
+
+FUNCTION_BLOCK drive_fb
+	VAR_INPUT
+		enable : bool;
+		target : real;
+	END_VAR;
+	VAR_OUTPUT
+		feedback : real;
+	END_VAR;
+END_FUNCTION_BLOCK;

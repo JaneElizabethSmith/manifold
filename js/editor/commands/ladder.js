@@ -412,10 +412,16 @@
   }
 
   /** Create a rung call for a declared user FUNCTION_BLOCK type, declaring the instance if needed. */
-  function addUserFunctionBlock(ast, selection, typeName, instanceName) {
-    const definition = q.findType(ast, typeName);
-    if (!definition || definition.type !== 'FunctionBlockDecl')
-      return { error: 'Choose a user-defined FUNCTION_BLOCK type declared in this program' };
+  function addUserFunctionBlock(ast, selection, typeName, instanceName, resolveType) {
+    const definition = q.findType(ast, typeName, resolveType);
+    if (!definition || (definition.type !== 'FunctionBlockDecl' && definition.type !== 'FunctionDecl'))
+      return { error: 'Choose a user-defined FUNCTION_BLOCK or FUNCTION type declared in the project' };
+
+    if (definition.type === 'FunctionDecl') {
+      const node = { type: 'FunCall', instance: typeName, args: [], outputs: [] };
+      insertAfterSelection(ast, selection, node);
+      return { node, name: typeName, typeName };
+    }
 
     const name = (instanceName || '').trim() || uniqueOperand(ast, typeName.toLowerCase());
     if (!IDENT.test(name)) return { error: MESSAGES.identOnly };
@@ -584,7 +590,13 @@
       useNode();
       const ast = ed.parseOrNote();
       if (!ast) return;
-      const result = addUserFunctionBlock(ast, sel, els.ldFbType.value, els.nm.value);
+      const result = addUserFunctionBlock(
+        ast,
+        sel,
+        els.ldFbType.value,
+        els.nm.value,
+        typeof ed.resolveType === 'function' ? ed.resolveType : null,
+      );
       if (result.error) return ed.note(result.error);
       const index = q.flat(ast).indexOf(result.node);
       ed.write(ast);

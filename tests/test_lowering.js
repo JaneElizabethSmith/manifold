@@ -519,6 +519,192 @@ test('an unsupported element is rejected instead of guessed', () => {
 
 // ------------------------------------------------------- duplicate declarations
 
+function functionScope(fnText) {
+  const ast = IL.parse(fnText);
+  const decl = {
+    type: 'FunctionDecl',
+    name: ast.name,
+    returnType: ast.returnType || null,
+    blocks: ast.items.filter((item) => item.type === 'VarBlock'),
+    body: ast.items,
+  };
+  return (name) => (name === decl.name ? decl : null);
+}
+
+test('a function call is lowered as a call expression in the program unit', () => {
+  const fn = `FUNCTION scale_value : real
+	VAR_INPUT
+		x : real;
+		gain : real;
+	END_VAR;
+	RUNG body
+		NMI x;
+		MUL gain;
+		NMO scale_value;
+	END_RUNG;
+END_FUNCTION;
+`;
+  const caller = `VAR_INPUT
+	a : real;
+END_VAR;
+VAR_OUTPUT
+	scaled : real;
+END_VAR;
+DIAGRAM d
+	scale_value(x := a, gain := 2.0, out => scaled);
+END_DIAGRAM;
+`;
+  const lowered = compiler.lowerProgram(IL.parse(caller), { resolveType: functionScope(fn) });
+  assert.strictEqual(
+    lowered,
+    '{\ninputs: [a:real],\noutputs: [scaled:real],\noperations: [\nscaled <| scale_value(x := a, gain := 2.0)\n]\n}\n',
+  );
+  assert.ok(!lowered.includes('functions:'), 'the program unit does not embed function definitions');
+  const unit = compiler.lowerFunction(IL.parse(fn));
+  assert.strictEqual(
+    unit,
+    '{\ninputs: [x:real, gain:real],\noutputs: [scale_value:real],\noperations: [\nscale_value <| x * gain\n]\n}\n',
+  );
+});
+
+test('lowerProgram dispatches a FUNCTION source file to its standalone lowered unit', () => {
+  const fn = `FUNCTION twice : real
+	VAR_INPUT
+		x : real;
+	END_VAR;
+	RUNG body
+		NMI x;
+		ADD x;
+		NMO twice;
+	END_RUNG;
+END_FUNCTION;
+`;
+  assert.strictEqual(
+    compiler.lowerProgram(IL.parse(fn)),
+    '{\ninputs: [x:real],\noutputs: [twice:real],\noperations: [\ntwice <| x + x\n]\n}\n',
+  );
+});
+
+test('a function local VAR stays local to the function definition states', () => {
+  const fn = `FUNCTION add_then_double : real
+	VAR_INPUT
+		x : real;
+	END_VAR;
+	VAR
+		tmp : real;
+	END_VAR;
+	RUNG body
+		NMI x;
+		ADD x;
+		NMO tmp;
+		NMI tmp;
+		ADD 1.0;
+		NMO add_then_double;
+	END_RUNG;
+END_FUNCTION;
+`;
+  const caller = `VAR_INPUT
+	a : real;
+END_VAR;
+VAR_OUTPUT
+	y : real;
+END_VAR;
+DIAGRAM d
+	add_then_double(x := a, out => y);
+END_DIAGRAM;
+`;
+  const lowered = compiler.lowerProgram(IL.parse(caller), { resolveType: functionScope(fn) });
+  assert.ok(lowered.includes('y <| add_then_double(x := a)'), lowered);
+  assert.ok(!/^states:/m.test(lowered), 'the caller does not get the function local state');
+  const unit = compiler.lowerFunction(IL.parse(fn));
+  assert.strictEqual(
+    unit,
+    '{\ninputs: [x:real],\nstates: [tmp:real],\noutputs: [add_then_double:real],\noperations: [\ntmp <| x + x\nadd_then_double <| tmp + 1.0\n]\n}\n',
+  );
+});
+
+test('multiple calls to one function stay call expressions and need no per-call caller state', () => {
+  const fn = `FUNCTION twice : real
+	VAR_INPUT
+		x : real;
+	END_VAR;
+	RUNG body
+		NMI x;
+		ADD x;
+		NMO twice;
+	END_RUNG;
+END_FUNCTION;
+`;
+  const caller = `VAR_INPUT
+	a : real;
+	b : real;
+END_VAR;
+VAR_OUTPUT
+	y : real;
+	z : real;
+END_VAR;
+DIAGRAM d
+	twice(x := a, out => y);
+	twice(x := b, out => z);
+END_DIAGRAM;
+`;
+  const lowered = compiler.lowerProgram(IL.parse(caller), { resolveType: functionScope(fn) });
+  assert.ok(lowered.includes('y <| twice(x := a)'), lowered);
+  assert.ok(lowered.includes('z <| twice(x := b)'), lowered);
+  assert.ok(!lowered.includes('functions:'), 'the program unit embeds no definitions');
+  const unit = compiler.lowerFunction(IL.parse(fn));
+  assert.strictEqual((unit.match(/^outputs: \[twice:real\],$/m) || []).length, 1, 'one standalone unit per function file');
+});
+
+test('stateful blocks and recursive calls inside functions are rejected', () => {
+  const timerFn = `FUNCTION bad_timer : bool
+	VAR_INPUT
+		x : bool;
+	END_VAR;
+	RUNG body
+		TON t1(PT := T#1s);
+		OTE bad_timer;
+	END_RUNG;
+END_FUNCTION;
+`;
+  assert.throws(
+    () => compiler.lowerProgram(IL.parse('DIAGRAM d\n\tbad_timer(x := a, out => y);\nEND_DIAGRAM;\n'), {
+      resolveType: functionScope(timerFn),
+    }),
+    (e) => e instanceof compiler.LowerError && /cannot use stateful element/.test(e.message),
+  );
+  const fnText = `FUNCTION loop_fn : bool
+	VAR_INPUT
+		x : bool;
+	END_VAR;
+	RUNG body
+		FUN loop_fn(x := x, out => loop_fn);
+	END_RUNG;
+END_FUNCTION;
+`;
+  assert.throws(
+    () => compiler.lowerProgram(IL.parse('DIAGRAM d\n\tloop_fn(x := a, out => y);\nEND_DIAGRAM;\n'), {
+      resolveType: functionScope(fnText),
+    }),
+    (e) => e instanceof compiler.LowerError && /recursive function call/.test(e.message),
+  );
+});
+
+test('inline TYPE and FUNCTION_BLOCK declarations are rejected', () => {
+  assert.throws(
+    () => lowerText('TYPE local_t : int; END_TYPE;\nRUNG r\n\tXIC a;\n\tOTE y;\nEND_RUNG;\n'),
+    (e) => e instanceof compiler.LowerError && /must live in a \.decl file/.test(e.message),
+  );
+  assert.throws(
+    () => lowerText('FUNCTION_BLOCK local_fb\n\tVAR_INPUT\n\t\tx : bool;\n\tEND_VAR;\nEND_FUNCTION_BLOCK;\nRUNG r\n\tXIC a;\n\tOTE y;\nEND_RUNG;\n'),
+    (e) => e instanceof compiler.LowerError && /must live in a \.decl file/.test(e.message),
+  );
+  assert.throws(
+    () => lowerText('FUNCTION_BLOCK reusable\nEND_FUNCTION_BLOCK;\n'),
+    (e) => e instanceof compiler.LowerError && /reusable units, not runnable PROGRAM/.test(e.message),
+  );
+});
+
 test('a duplicate declaration across sections is rejected', () => {
   assert.throws(
     () => lowerText('VAR_INPUT\n\ta : bool;\nEND_VAR;\nVAR\n\ta : int;\nEND_VAR;\nRUNG r\n\tXIC a;\n\tOTE y;\nEND_RUNG;\n'),

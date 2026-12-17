@@ -55,16 +55,25 @@ test('ST: the multiple-loops example parses and round-trips', () => {
   assert.strictEqual(IL.print(ast), example);
 });
 
-test('ST: user-defined STRUCT, ENUM and FB declarations round-trip', () => {
-  const example = readExample(path.join(__dirname, '../examples/user-types.st'));
-  const ast = IL.parse(example);
+test('ST: user-defined STRUCT, ENUM and FB declarations round-trip in their .decl file', () => {
+  const declarations = readExample(path.join(__dirname, '../examples/helpers/user-types.decl'));
+  const declAst = IL.parse(declarations);
   assert.deepStrictEqual(
-    ast.items.slice(0, 3).map((item) => item.type),
+    declAst.items.slice(0, 3).map((item) => item.type),
     ['EnumType', 'StructType', 'StructType'],
   );
-  assert.strictEqual(ast.items[3].type, 'FunctionBlockDecl');
-  assert.strictEqual(ast.items[5].type, 'Loop');
-  assert.strictEqual(ast.items[5].source.includes('plant.sensors[1].value'), true);
+  assert.deepStrictEqual(
+    declAst.items.slice(0, 3).map((item) => item.name),
+    ['machine_state_t', 'plant_sensor_t', 'plant_t'],
+  );
+  assert.strictEqual(declAst.items[3].type, 'FunctionBlockDecl');
+  assert.strictEqual(IL.print(declAst), declarations);
+
+  const example = readExample(path.join(__dirname, '../examples/user-types.st'));
+  const ast = IL.parse(example);
+  assert.strictEqual(ast.items[0].type, 'VarBlock');
+  assert.strictEqual(ast.items[1].type, 'Loop');
+  assert.strictEqual(ast.items[1].source.includes('plant.sensors[1].value'), true);
   assert.strictEqual(IL.print(ast), example);
 });
 

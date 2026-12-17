@@ -202,24 +202,37 @@
           !!(ed.workspace && typeof ed.workspace.isPouWrapperShown === 'function' &&
             ed.workspace.isPouWrapperShown());
         let text = fileText;
+        let sourceMeta = null;
         if (programFile && programFile.appliesTo(file.name)) {
           const unwrapped = programFile.unwrap(fileText);
-          if (unwrapped.wrapped && !unwrapped.error)
+          if (unwrapped.wrapped && !unwrapped.error) {
+            sourceMeta = {
+              kind: unwrapped.kind,
+              name: unwrapped.name,
+              returnType: unwrapped.returnType || null,
+            };
             text = showWrapper
               ? programFile.wrap(unwrapped.kind, unwrapped.name, unwrapped.body)
               : unwrapped.body;
-          else if (!unwrapped.error)
+          } else if (!unwrapped.error) {
+            sourceMeta = { kind: 'PROGRAM', name: programFile.defaultName(file.name) };
             text = showWrapper
               ? programFile.wrap('PROGRAM', programFile.defaultName(file.name), unwrapped.body)
               : unwrapped.body;
+          }
         }
         // The extension decides the mode, and with it which toolbar controls are shown.
         ed.mode.setForFile(file.name);
         // Parse after selecting the language mode so the status and preview match the file.
         let parseError = null;
+        let sourceIssue = null;
         try {
           if (ed.mode.get() === 'proj' && ed.proj) ed.proj.parse(text); // a project file has its own grammar
-          else IL.parse(text);
+          else {
+            const parsed = IL.parse(text);
+            if (sourceMeta && programFile && programFile.validateSource)
+              sourceIssue = programFile.validateSource(parsed, sourceMeta);
+          }
         } catch (error) {
           parseError = error;
         }
@@ -230,6 +243,8 @@
         ed.update();
         if (parseError) {
           ed.note(`Loaded ${file.name}; it could not be parsed: ${parseError.message}`);
+        } else if (sourceIssue) {
+          ed.note(sourceIssue);
         } else {
           ed.info(`Loaded ${file.name}`);
         }

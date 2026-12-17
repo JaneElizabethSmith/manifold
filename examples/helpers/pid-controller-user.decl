@@ -1,0 +1,9 @@
+// Interface only. The application author supplies the controller implementation.
+FUNCTION_BLOCK pid_controller_user
+	VAR_INPUT
+		setpoint : real;
+	END_VAR;
+	VAR_OUTPUT
+		signal : real;
+	END_VAR;
+END_FUNCTION_BLOCK;

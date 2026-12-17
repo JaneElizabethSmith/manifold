@@ -405,7 +405,7 @@
   }
 
   // A SCOPE body drives an input pin and reads an output pin.
-  function lowerScope(el, allocator, blocks) {
+  function lowerScope(el, allocator, blocks, ctx) {
     const spec = blocks.get(el.instance);
     if (!spec)
       throw new LowerError(
@@ -416,7 +416,7 @@
     checkSourceName(el.pin, el.line);
 
     if (spec.inputs.indexOf(el.pin) >= 0) {
-      const result = lowerChain(el.body || [], null, allocator, blocks);
+      const result = lowerChain(el.body || [], null, allocator, blocks, ctx);
       return { ops: result.ops.concat([pinDrive(result.value || empty(), el.instance, el.pin)]) };
     }
     if (spec.outputs.indexOf(el.pin) >= 0) {
@@ -425,10 +425,319 @@
         ref(el.instance + '.' + el.pin),
         allocator,
         blocks,
+        ctx,
       );
       return { ops: result.ops };
     }
     throw new LowerError("block '" + el.instance + "' has no pin '" + el.pin + "'", el.line);
+  }
+
+  // ------------------------------------------------------------- functions
+  const STATEFUL_BLOCKS = new Set([
+    'ton', 'tof', 'tp', 'rto', 'tonr', 'tofr', 'rtor',
+    'ctu', 'ctd', 'ctud', 'r_trig', 'f_trig', 'sr', 'rs',
+  ]);
+
+  function resolveFunctionDefinition(name, options) {
+    if (!options) return null;
+    const resolve = options.resolveType || options.resolveFunction || options.resolvePou;
+    if (typeof resolve !== 'function') return null;
+    const def = resolve(String(name || ''));
+    return def && def.type === 'FunctionDecl' ? def : null;
+  }
+
+  function baseBlockType(typeRef) {
+    return String(typeRef || '').trim().toLowerCase().replace(/_(?:sint|usint|int|uint|dint|udint|lint|ulint|real|lreal)$/, '');
+  }
+
+  function functionInputDecls(def) {
+    const inputs = [];
+    (def.blocks || []).forEach((block) => {
+      if (block.kind === 'VAR_INPUT')
+        block.vars.forEach((v) => inputs.push(v));
+    });
+    return inputs;
+  }
+
+  function validateFunctionBody(def, options, seen) {
+    if (!def || def.type !== 'FunctionDecl')
+      throw new LowerError('expected a function definition');
+    if (!def.returnType)
+      throw new LowerError(`function '${def.name}' has no return type`, def.line);
+    if (!Array.isArray(def.body))
+      throw new LowerError(`function '${def.name}' has no inspectable body`, def.line);
+    if (seen.has(def.name))
+      throw new LowerError(`recursive function call to '${def.name}' is not allowed`, def.line);
+    const next = new Set(seen);
+    next.add(def.name);
+    const declared = new Map();
+    const checkType = (typeRef, line) => {
+      const base = baseBlockType(typeRef);
+      if (STATEFUL_BLOCKS.has(base))
+        throw new LowerError(
+          `function '${def.name}' cannot use stateful block type '${typeRef}'`,
+          line,
+        );
+      const resolved = options && typeof options.resolveType === 'function'
+        ? options.resolveType(typeRef)
+        : null;
+      if (resolved && resolved.type === 'FunctionBlockDecl')
+        throw new LowerError(
+          `function '${def.name}' cannot instantiate function block '${typeRef}'`,
+          line,
+        );
+    };
+    const checkCall = (name, line) => {
+      if (declared.has(name))
+        throw new LowerError(
+          `function '${def.name}' cannot call function-block instance '${name}'`,
+          line,
+        );
+      const called = resolveFunctionDefinition(name, options);
+      if (!called)
+        throw new LowerError(
+          `function '${def.name}' can only call functions, not block '${name}'`,
+          line,
+        );
+      validateFunctionBody(called, options, next);
+    };
+    const checkRungElements = (elements) => {
+      (elements || []).forEach((el) => {
+        if (!el) return;
+        if (['Timer', 'Counter', 'Trigger', 'Bistable', 'Edge'].includes(el.type))
+          throw new LowerError(
+            `function '${def.name}' cannot use stateful element '${el.type}'`,
+            el.line,
+          );
+        if (el.type === 'Contact' && (el.op === 'XIP' || el.op === 'XIN'))
+          throw new LowerError(
+            `function '${def.name}' cannot use transition contact '${el.op}'`,
+            el.line,
+          );
+        if (el.type === 'Coil' && ['OTL', 'OTU', 'OTP', 'OTN'].includes(el.op))
+          throw new LowerError(
+            `function '${def.name}' cannot use latching/transition coil '${el.op}'`,
+            el.line,
+          );
+        if (el.type === 'FunCall' || el.type === 'FbCall') {
+          const name = el.type === 'FunCall' ? el.instance : el.name;
+          checkCall(name, el.line);
+        }
+        if (el.type === 'Scope')
+          throw new LowerError(
+            `function '${def.name}' cannot use SCOPE in a ladder body`,
+            el.line,
+          );
+        if (el.body) checkRungElements(el.body);
+        if (el.branches) el.branches.forEach((branch) => checkRungElements(branch.body));
+      });
+    };
+    const checkDiagram = (diagram) => {
+      (diagram.body || []).forEach((call) => {
+        if (call.type !== 'FbCall')
+          throw new LowerError(
+            `function '${def.name}' cannot use '${call.type}' inside a diagram`,
+            call.line,
+          );
+        const decl = declared.get(call.name);
+        if (decl) {
+          const base = baseBlockType(decl);
+          if (STATEFUL_BLOCKS.has(base) || !['or'].includes(base))
+            throw new LowerError(
+              `function '${def.name}' cannot use block '${call.name}' of type '${decl}'`,
+              call.line,
+            );
+          if (options && typeof options.resolveType === 'function') {
+            const resolved = options.resolveType(decl);
+            if (resolved && resolved.type === 'FunctionBlockDecl')
+              throw new LowerError(
+                `function '${def.name}' cannot use function block '${decl}'`,
+                call.line,
+              );
+          }
+          return;
+        }
+        checkCall(call.name, call.line);
+      });
+    };
+
+    for (const item of def.body || []) {
+      if (!item) continue;
+      if (item.type === 'VarBlock') {
+        if (item.kind === 'VAR_INPUT') {
+          if (item.retain || item.persistent)
+            throw new LowerError(`function '${def.name}' inputs cannot be RETAIN or PERSISTENT`, item.line);
+          item.vars.forEach((v) => declared.set(v.name, v.typeRef));
+        } else if (item.kind === 'VAR') {
+          if (item.retain || item.persistent)
+            throw new LowerError(`function '${def.name}' locals cannot be RETAIN or PERSISTENT`, item.line);
+          item.vars.forEach((v) => {
+            checkType(v.typeRef, v.line);
+            declared.set(v.name, v.typeRef);
+          });
+        } else if (item.kind === 'VAR_CONST') {
+          item.vars.forEach((v) => declared.set(v.name, v.typeRef));
+        } else {
+          throw new LowerError(
+            `function '${def.name}' cannot declare ${item.kind}`,
+            item.line,
+          );
+        }
+      } else if (item.type === 'Rung') {
+        checkRungElements(item.body);
+      } else if (item.type === 'Diagram') {
+        checkDiagram(item);
+      } else {
+        throw new LowerError(
+          `'${item.type}' inside function '${def.name}' is not supported by this compiler version`,
+          item.line,
+        );
+      }
+    }
+  }
+
+  function functionCallExpression(call, def, ctx) {
+    const line = call.line;
+    validateFunctionBody(def, ctx.options, new Set());
+    const inputs = functionInputDecls(def);
+    const inputNames = new Set(inputs.map((v) => v.name));
+    const args = new Map();
+    (call.args || []).forEach((arg) => {
+      if (!inputNames.has(arg.name))
+        throw new LowerError(`function '${def.name}' has no input pin '${arg.name}'`, line);
+      checkSourceName(arg.name, line);
+      args.set(arg.name, String(arg.value).trim());
+    });
+    inputs.forEach((input) => {
+      if (!args.has(input.name))
+        throw new LowerError(`function '${def.name}' is missing input '${input.name}'`, line);
+    });
+    if (typeof ctx.addFunction === 'function') ctx.addFunction(def.name);
+    const argsText = inputs
+      .map((input) => input.name + ' := ' + print(valueExpr(args.get(input.name), line), null, 'right'))
+      .join(', ');
+    return def.name + '(' + argsText + ')';
+  }
+
+  function lowerFunctionCallOps(call, def, ctx) {
+    const line = call.line;
+    const expr = functionCallExpression(call, def, ctx);
+    const outputs = call.outputs || [];
+    if (outputs.length > 1)
+      throw new LowerError(`function '${def.name}' has only one result pin 'out'`, line);
+    if (outputs.length === 1 && outputs[0].name !== 'out')
+      throw new LowerError(`function '${def.name}' has no output pin '${outputs[0].name}'`, line);
+    if (!outputs.length)
+      throw new LowerError(`function call '${def.name}' needs out => target`, line);
+    const target = String(outputs[0].target).trim();
+    checkSourceName(target, line);
+    return { ops: [target + ' <| ' + expr], value: sourceRef(target, line) };
+  }
+
+  function validateCalledFunction(name, ctx) {
+    const def = resolveFunctionDefinition(name, ctx.options);
+    if (!def) throw new LowerError(`function '${name}' is not declared`);
+    validateFunctionBody(def, ctx.options, new Set());
+    return def;
+  }
+
+  function lowerFunction(ast, options) {
+    if (!ast || ast.type !== 'Program' || ast.kind !== 'FUNCTION')
+      throw new LowerError('expected a FUNCTION Program node');
+    if (!ast.name) throw new LowerError('FUNCTION needs a name', ast.line);
+    if (!ast.returnType)
+      throw new LowerError(`function '${ast.name}' has no return type`, ast.line);
+    const def = {
+      type: 'FunctionDecl',
+      name: ast.name,
+      returnType: ast.returnType,
+      blocks: (ast.items || []).filter((item) => item && item.type === 'VarBlock'),
+      body: ast.items || [],
+      line: ast.line,
+    };
+    validateFunctionBody(def, options || {}, new Set());
+    const declared = new Map();
+    const containers = new Map();
+    const inputs = [];
+    const states = [];
+    const ops = [];
+    const outputs = [ast.name + ':' + ast.returnType];
+    const stateNames = new Set();
+    const addStateEntry = (entry) => {
+      const name = String(entry).split(':')[0];
+      if (stateNames.has(name)) return;
+      stateNames.add(name);
+      states.push(entry);
+    };
+    for (const item of ast.items || []) {
+      if (!item) continue;
+      if (item.type === 'VarBlock') {
+        for (const v of item.vars) {
+          checkSourceName(v.name, v.line);
+          if (declared.has(v.name)) {
+            const first = declared.get(v.name);
+            throw new LowerError(
+              "duplicate declaration '" + v.name + "' (first on line " + first.line + ')',
+              v.line,
+            );
+          }
+          if (v.name === ast.name)
+            throw new LowerError(
+              `function result variable '${ast.name}' cannot also be declared as a variable`,
+              v.line,
+            );
+          declared.set(v.name, { line: v.line, type: v.typeRef });
+        }
+      } else if (item.type === 'Rung' || item.type === 'Diagram') {
+        const kind = item.type === 'Rung' ? 'rung' : 'diagram';
+        checkSourceName(item.name, item.line);
+        if (containers.has(item.name)) {
+          const first = containers.get(item.name);
+          throw new LowerError(
+            'duplicate ' + first.kind + " '" + item.name + "' (first on line " + first.line + ')',
+            item.line,
+          );
+        }
+        containers.set(item.name, { line: item.line, kind });
+      } else {
+        throw new LowerError(
+          `'${item.type}' inside function '${ast.name}' is not supported by this compiler version`,
+          item.line,
+        );
+      }
+    }
+    for (const [name, container] of containers) {
+      if (declared.has(name))
+        throw new LowerError(
+          container.kind + " '" + name + "' collides with a declared variable",
+          container.line,
+        );
+    }
+    for (const item of ast.items || []) {
+      if (!item || item.type !== 'VarBlock') continue;
+      for (const v of item.vars) {
+        const entry = declEntry(v);
+        if (item.kind === 'VAR_INPUT') inputs.push(entry);
+        else addStateEntry(entry);
+      }
+    }
+    const ctx = {
+      options: options || {},
+      usedNames: new Set([...declared.keys(), ...containers.keys()]),
+      addStateEntry,
+      addFunction(name) {
+        return validateCalledFunction(name, this);
+      },
+    };
+    for (const item of ast.items || []) {
+      if (!item || item.type === 'VarBlock') continue;
+      if (item.type === 'Rung') {
+        ops.push(...lowerRung(item, (name) => addStateEntry(name + ':bool'), ctx));
+      } else if (item.type === 'Diagram') {
+        ops.push(...lowerDiagram(item, declared, ctx));
+      }
+    }
+    return format(inputs, states, outputs, ops);
   }
 
   // Lower one series chain. `startValue` is the value arriving from the left,
@@ -439,7 +748,7 @@
   // the editor stacks them. Consecutive SPLITs with a tail therefore appear in
   // reverse source order; without a tail the first SPLIT keeps the main line
   // and source order is unchanged.
-  function lowerChain(elements, startValue, allocator, blocks) {
+  function lowerChain(elements, startValue, allocator, blocks, ctx) {
     let value = startValue || null;
     const ops = [];
 
@@ -450,11 +759,11 @@
         while (i < elements.length && elements[i].type === 'Split') splits.push(elements[i++]);
         const fanStart = value;
         const sideResults = splits.map((sp) =>
-          lowerChain(sp.body || [], fanStart, allocator, blocks),
+          lowerChain(sp.body || [], fanStart, allocator, blocks, ctx),
         );
         const tail = elements.slice(i);
         if (tail.length) {
-          const tailResult = lowerChain(tail, fanStart, allocator, blocks);
+          const tailResult = lowerChain(tail, fanStart, allocator, blocks, ctx);
           value = tailResult.value;
           ops.push(...tailResult.ops);
           for (let k = sideResults.length - 1; k >= 0; k--) ops.push(...sideResults[k].ops);
@@ -499,7 +808,7 @@
         case 'BranchGroup': {
           const branchValues = [];
           for (const branch of el.branches) {
-            const result = lowerChain(branch.body, value, allocator, blocks);
+            const result = lowerChain(branch.body, value, allocator, blocks, ctx);
             ops.push(...result.ops);
             branchValues.push(result.value || value || empty());
           }
@@ -516,8 +825,19 @@
           break;
         }
         case 'Scope': {
-          const result = lowerScope(el, allocator, blocks);
+          const result = lowerScope(el, allocator, blocks, ctx);
           ops.push(...result.ops);
+          break;
+        }
+        case 'FunCall':
+        case 'FbCall': {
+          const callName = el.type === 'FunCall' ? el.instance : el.name;
+          const def = resolveFunctionDefinition(callName, ctx && ctx.options);
+          if (!def)
+            throw new LowerError("element '" + el.type + "' is not supported by this compiler version", el.line);
+          const result = lowerFunctionCallOps(el, def, ctx);
+          ops.push(...result.ops);
+          value = result.value;
           break;
         }
         default:
@@ -533,10 +853,10 @@
   // one assignment per wired output. Calls are emitted in dependency order:
   // a call that consumes another call's output comes after it, and calls that
   // do not depend on each other keep their text order.
-  function fbdCallsInOrder(calls, diagram) {
+  function fbdCallsInOrder(calls, diagram, isFunctionCall) {
     const byName = new Map();
     calls.forEach((call, index) => {
-      if (byName.has(call.name))
+      if (byName.has(call.name) && !(isFunctionCall && isFunctionCall(call.name)))
         throw new LowerError(
           "block '" + call.name + "' is called more than once in diagram '" + diagram.name + "'",
           call.line,
@@ -605,7 +925,7 @@
     return ops;
   }
 
-  function lowerDiagram(diagram, declared) {
+  function lowerDiagram(diagram, declared, ctx) {
     const calls = [];
     for (const item of diagram.body || []) {
       if (item.type !== 'FbCall')
@@ -616,20 +936,37 @@
       calls.push(item);
     }
     const ops = [];
-    for (const call of fbdCallsInOrder(calls, diagram)) {
+    const options = ctx && ctx.options;
+    const isFunctionCall = (name) => !!resolveFunctionDefinition(name, options);
+    for (const call of fbdCallsInOrder(calls, diagram, isFunctionCall)) {
       const decl = declared.get(call.name);
-      if (!decl)
-        throw new LowerError("block '" + call.name + "' is not declared", call.line);
+      if (!decl) {
+        const def = resolveFunctionDefinition(call.name, options);
+        if (!def)
+          throw new LowerError("block '" + call.name + "' is not declared", call.line);
+        ops.push(...lowerFunctionCallOps(call, def, ctx).ops);
+        continue;
+      }
       const spec = fbdBlockSpec(decl.type, call.line);
       ops.push(...lowerFbdCall(call, spec));
     }
     return ops;
   }
 
-  function lowerRung(rung, addState) {
+  function lowerRung(rung, addState, ctx) {
     const allocator = makeAllocator(rung.name, addState || function () {});
     const blocks = new Map();
-    const result = lowerChain(rung.body || [], null, allocator, blocks);
+    const context =
+      ctx ||
+      {
+        options: {},
+        usedNames: new Set(),
+        addStateEntry: addState || function () {},
+        addFunction(name) {
+          return validateCalledFunction(name, this);
+        },
+      };
+    const result = lowerChain(rung.body || [], null, allocator, blocks, context);
     return result.ops;
   }
 
@@ -664,8 +1001,24 @@
     return lines.join('\n') + '\n';
   }
 
-  function lowerProgram(ast) {
+  function lowerProgram(ast, options) {
     if (!ast || ast.type !== 'Program') throw new LowerError('expected a Program node');
+    if (ast.kind === 'FUNCTION') return lowerFunction(ast, options);
+    if (ast.kind && ast.kind !== 'PROGRAM')
+      throw new LowerError(
+        `'${ast.kind}' files are reusable units, not runnable PROGRAM files`,
+        ast.line,
+      );
+
+    // Project layout rule: declarations live in .decl files or their own POU source files.
+    const INLINE_DECLARATIONS = new Set(['StructType', 'EnumType', 'DerivedType', 'FunctionBlockDecl']);
+    for (const item of ast.items || []) {
+      if (item && INLINE_DECLARATIONS.has(item.type))
+        throw new LowerError(
+          `'${item.type}' declarations must live in a .decl file or their own POU file, not inline inside a program`,
+          item.line,
+        );
+    }
 
     // One flat namespace per unit, plus a namespace per named container. The
     // form cannot represent a duplicate, so refuse to emit an ambiguous result
@@ -707,7 +1060,20 @@
     const states = [];
     const outputs = [];
     const ops = [];
-
+    const stateNames = new Set();
+    const ctx = {
+      options: options || {},
+      usedNames: new Set([...declared.keys(), ...containers.keys()]),
+      addStateEntry(entry) {
+        const name = String(entry).split(':')[0];
+        if (stateNames.has(name)) return;
+        stateNames.add(name);
+        states.push(entry);
+      },
+      addFunction(name) {
+        return validateCalledFunction(name, this);
+      },
+    };
     for (const item of ast.items) {
       if (item.type === 'VarBlock') {
         let target;
@@ -719,11 +1085,14 @@
             "variable block '" + item.kind + "' is not supported by this compiler version",
             item.line,
           );
-        for (const v of item.vars) target.push(declEntry(v));
+        for (const v of item.vars) {
+          target.push(declEntry(v));
+          if (target === states) stateNames.add(v.name);
+        }
       } else if (item.type === 'Rung') {
-        ops.push(...lowerRung(item, (name) => states.push(name + ':bool')));
+        ops.push(...lowerRung(item, (name) => ctx.addStateEntry(name + ':bool'), ctx));
       } else if (item.type === 'Diagram') {
-        ops.push(...lowerDiagram(item, declared));
+        ops.push(...lowerDiagram(item, declared, ctx));
       } else {
         throw new LowerError("'" + item.type + "' is not supported by this compiler version", item.line);
       }
@@ -735,6 +1104,7 @@
   return {
     LowerError,
     lowerProgram,
+    lowerFunction,
     lowerRung,
     // Expression helpers, exported so the printer's precedence and
     // associativity rules can be tested directly.

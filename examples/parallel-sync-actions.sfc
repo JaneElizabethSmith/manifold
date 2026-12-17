@@ -1,15 +1,4 @@
 PROGRAM parallel_sync_actions
-	FUNCTION_BLOCK pid_user
-		// Interface only. The application author supplies the controller implementation.
-		VAR_INPUT
-			setpoint : real;
-			feed_forward : real;
-		END_VAR;
-		VAR_OUTPUT
-			signal : real;
-		END_VAR;
-	END_FUNCTION_BLOCK;
-
 	VAR
 		pid1 : pid_user;
 	END_VAR;

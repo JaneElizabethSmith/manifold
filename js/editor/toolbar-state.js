@@ -38,12 +38,20 @@
 
     // Only declared user FUNCTION_BLOCK types can be inserted from the ladder toolbar.
     if (els.ldFbType) {
-      const types = ast
-        ? ast.items.filter((item) => item.type === 'FunctionBlockDecl')
-        : [];
+      const types = [];
+      const seenTypes = new Set();
+      const includeType = (item) => {
+        if (!item || (item.type !== 'FunctionBlockDecl' && item.type !== 'FunctionDecl')) return;
+        const key = String(item.name).toLowerCase();
+        if (seenTypes.has(key)) return;
+        seenTypes.add(key);
+        types.push(item);
+      };
+      if (ast) ast.items.forEach(includeType);
+      if (typeof ed.projectTypes === 'function') (ed.projectTypes() || []).forEach(includeType);
       const previous = els.ldFbType.value;
       els.ldFbType.innerHTML =
-        '<option value="">Choose user FB type</option>' +
+        '<option value="">Choose user POU type</option>' +
         types
           .map((item) => `<option value="${item.name}">${item.name}</option>`)
           .join('');

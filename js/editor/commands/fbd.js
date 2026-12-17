@@ -75,7 +75,7 @@
     return type;
   }
 
-  function typeInfo(ast, typeRef) {
+  function typeInfo(ast, typeRef, resolveType) {
     const original = String(typeRef || '').trim();
     if (!original) return null;
     if (/^array\s*\[[^\]]+\]\s+of\s+/i.test(original))
@@ -88,16 +88,20 @@
       return { family: 'time', ref };
     if (lower === 'string' || lower === 'wstring' || lower === 'char' || lower === 'wchar')
       return { family: 'string', ref };
-    const definition = q.findType(ast, ref);
+    const definition = q.findType(ast, ref, resolveType);
     if (definition && definition.type === 'EnumType') return { family: 'enum', ref };
     return { family: 'other', ref };
   }
 
-  /** Infer an FBD/LD block pin's declared type, including user FUNCTION_BLOCK interfaces. */
-  function pinType(ast, instance, pin, direction) {
+  /** Infer an FBD/LD block or function pin's declared type. */
+  function pinType(ast, instance, pin, direction, resolveType) {
     const declaration = q.findDecl(ast, instance);
     const declaredType = declaration && stripArrays(declaration.typeRef);
-    const custom = declaredType && q.findType(ast, declaredType);
+    let custom = declaredType ? q.findType(ast, declaredType, resolveType) : null;
+    if (!custom && !declaration && typeof resolveType === 'function') {
+      const resolved = resolveType(instance);
+      if (resolved && resolved.type === 'FunctionDecl') custom = resolved;
+    }
     if (custom && custom.type === 'FunctionBlockDecl') {
       for (const section of custom.blocks) {
         if (section.kind !== 'VAR_INPUT' && section.kind !== 'VAR_OUTPUT' && section.kind !== 'VAR_IN_OUT')
@@ -107,6 +111,16 @@
         const isInput = section.kind === 'VAR_INPUT' || section.kind === 'VAR_IN_OUT';
         const isOutput = section.kind === 'VAR_OUTPUT' || section.kind === 'VAR_IN_OUT';
         if ((direction === 'i' && isInput) || (direction === 'o' && isOutput)) return variable.typeRef;
+      }
+      return null;
+    }
+    if (custom && custom.type === 'FunctionDecl') {
+      if (pin === 'out') return direction === 'o' ? custom.returnType || null : null;
+      if (direction !== 'i') return null;
+      for (const section of custom.blocks || []) {
+        if (section.kind !== 'VAR_INPUT') continue;
+        const variable = section.vars.find((candidate) => candidate.name === pin);
+        if (variable) return variable.typeRef;
       }
       return null;
     }
@@ -142,7 +156,7 @@
     return null;
   }
 
-  function literalInfo(value, ast) {
+  function literalInfo(value, ast, resolveType) {
     const v = String(value || '').trim();
     if (/^(TRUE|FALSE)$/i.test(v)) return { family: 'boolean', ref: 'BOOL' };
     if (/^-?\d+(?:\.\d+)?$/.test(v)) return { family: 'numeric', ref: 'REAL' };
@@ -150,14 +164,14 @@
     if (/^(?:'(?:[^'\r\n]|'')*'|"(?:[^"\r\n]|"")*")$/.test(v))
       return { family: 'string', ref: v[0] === '"' ? 'WSTRING' : 'STRING' };
     const enumLiteral = /^([A-Za-z_]\w*)#([A-Za-z_]\w*)$/.exec(v);
-    if (enumLiteral && q.findType(ast, enumLiteral[1]))
+    if (enumLiteral && q.findType(ast, enumLiteral[1], resolveType))
       return { family: 'enum', ref: enumLiteral[1] };
-    const referenceType = q.typeOfReference(ast, v);
-    return referenceType ? typeInfo(ast, referenceType) : null;
+    const referenceType = q.typeOfReference(ast, v, resolveType);
+    return referenceType ? typeInfo(ast, referenceType, resolveType) : null;
   }
 
-  function compatibilityError(expectedRef, actual, ast, context) {
-    const expected = typeInfo(ast, expectedRef);
+  function compatibilityError(expectedRef, actual, ast, context, resolveType) {
+    const expected = typeInfo(ast, expectedRef, resolveType);
     if (!expected || !actual) return null; // External symbols and untyped pins remain editable.
     if (expected.family === actual.family) {
       if (!['enum', 'other', 'array'].includes(expected.family)) return null;
@@ -167,17 +181,27 @@
   }
 
   /** The default output pin that continues the ladder wire, or null when it cannot be told. */
-  function ladderMainOutput(ast, instance) {
+  function ladderMainOutput(ast, instance, resolveType) {
     const call = q.instanceCall(ast, instance);
     if (!call || call.s.type === 'FunCall') return null;
     const declaration = q.findDecl(ast, instance);
-    const type = declaration ? stripArrays(declaration.typeRef) : String(call.s.op || '').toLowerCase();
-    const custom = q.findType(ast, type);
+    let type = declaration
+      ? stripArrays(declaration.typeRef)
+      : call.s.type === 'FunCall'
+        ? String(call.s.instance || '').toLowerCase()
+        : String(call.s.name || call.s.op || '').toLowerCase();
+    let custom = q.findType(ast, type, resolveType);
+    if (!custom && !declaration && typeof resolveType === 'function') {
+      const resolved = resolveType(type);
+      if (resolved && resolved.type === 'FunctionDecl') custom = resolved;
+    }
     let outputs;
     if (custom && custom.type === 'FunctionBlockDecl') {
       outputs = custom.blocks
         .filter((section) => section.kind === 'VAR_OUTPUT')
         .flatMap((section) => section.vars.map((variable) => variable.name));
+    } else if (custom && custom.type === 'FunctionDecl') {
+      outputs = ['out'];
     } else {
       const pins = block.pinsOf(type);
       outputs = pins ? pins.o.slice() : [];
@@ -209,21 +233,29 @@
   }
 
   /** The default input pin driven by the ladder wire (not a constant argument). */
-  function ladderMainInput(ast, instance) {
+  function ladderMainInput(ast, instance, resolveType) {
     const call = q.instanceCall(ast, instance);
     if (!call) return null;
     if (call.s.type === 'FunCall') return 'in';
     const declaration = q.findDecl(ast, instance);
-    const type = declaration ? stripArrays(declaration.typeRef) : String(call.s.op || '').toLowerCase();
-    const custom = q.findType(ast, type);
+    let type = declaration ? stripArrays(declaration.typeRef) : String(call.s.name || call.s.op || '').toLowerCase();
+    let custom = q.findType(ast, type, resolveType);
+    if (!custom && !declaration && typeof resolveType === 'function') {
+      const resolved = resolveType(call.s.type === 'FunCall' ? call.s.instance : call.s.name || type);
+      if (resolved && resolved.type === 'FunctionDecl') custom = resolved;
+    }
     let inputs;
     if (custom && custom.type === 'FunctionBlockDecl') {
       inputs = custom.blocks
         .filter((section) => section.kind === 'VAR_INPUT' || section.kind === 'VAR_IN_OUT')
         .flatMap((section) => section.vars.map((variable) => variable.name));
+    } else if (custom && custom.type === 'FunctionDecl') {
+      inputs = (custom.blocks || [])
+        .filter((section) => section.kind === 'VAR_INPUT')
+        .flatMap((section) => section.vars.map((variable) => variable.name));
     } else {
       const pins = block.pinsOf(type);
-      inputs = pins ? pins.i.slice() : ['in'];
+      inputs = pins ? pins.i.slice() : call.s.type === 'FunCall' ? ['in'] : [];
     }
 
     // Match the renderer: when a custom type has no declared input pins, the first
@@ -243,24 +275,24 @@
     return inputs.length ? inputs[0] : null;
   }
 
-  function pinValueError(ast, pin, value) {
+  function pinValueError(ast, pin, value, resolveType) {
     if (!PIN_VALUE.test(value)) return 'Value must be a literal or a variable/member reference';
     const enumLiteral = /^([A-Za-z_]\w*)#([A-Za-z_]\w*)$/.exec(value);
     if (enumLiteral) {
-      const definition = q.findType(ast, enumLiteral[1]);
+      const definition = q.findType(ast, enumLiteral[1], resolveType);
       if (definition && definition.type === 'EnumType' && !definition.values.includes(enumLiteral[2]))
         return `${enumLiteral[2]} is not a member of ${enumLiteral[1]}`;
     }
-    const expected = pinType(ast, pin.b, pin.p, 'i');
+    const expected = pinType(ast, pin.b, pin.p, 'i', resolveType);
     if (!expected) return null;
-    return compatibilityError(expected, literalInfo(value, ast), ast, `${pin.b}.${pin.p}`);
+    return compatibilityError(expected, literalInfo(value, ast, resolveType), ast, `${pin.b}.${pin.p}`, resolveType);
   }
 
-  function pinConnectionError(ast, output, input) {
-    const sourceType = pinType(ast, output.b, output.p, 'o');
-    const targetType = pinType(ast, input.b, input.p, 'i');
-    return compatibilityError(targetType, sourceType ? typeInfo(ast, sourceType) : null, ast,
-      `${input.b}.${input.p}`);
+  function pinConnectionError(ast, output, input, resolveType) {
+    const sourceType = pinType(ast, output.b, output.p, 'o', resolveType);
+    const targetType = pinType(ast, input.b, input.p, 'i', resolveType);
+    return compatibilityError(targetType, sourceType ? typeInfo(ast, sourceType, resolveType) : null, ast,
+      `${input.b}.${input.p}`, resolveType);
   }
 
   /** Add an empty FBD diagram, choosing a stable default name when none is supplied. */
@@ -286,6 +318,7 @@
     let pendingVariable = null;
     let selectedWire = null;
     let activeDiagramName = null;
+    const resolveType = (name) => (typeof ed.resolveType === 'function' ? ed.resolveType(name) : null);
 
     els.bt.innerHTML = optGroups(BLOCK_GROUPS, (fn) => `<option value="${fn}">${fn}</option>`);
     els.bt.value = 'add';
@@ -296,18 +329,35 @@
     els.bty.value = DEFAULT_TYPE;
 
     function selectedBlockType() {
+      if (els.bt.value.indexOf('fn:') === 0) return els.bt.value.slice(3);
       return els.bt.value.indexOf('user:') === 0 ? els.bt.value.slice(5) : blockType(els.bt.value, els.bty.value);
     }
 
     function syncTypes(ast) {
       if (!ast) return;
       const previous = els.bt.value;
-      const customTypes = ast.items.filter((item) => item.type === 'FunctionBlockDecl');
+      const customTypes = [];
+      const functions = [];
+      const seenTypes = new Set();
+      const includeType = (item) => {
+        if (!item || (item.type !== 'FunctionBlockDecl' && item.type !== 'FunctionDecl')) return;
+        const key = String(item.name).toLowerCase();
+        if (seenTypes.has(key)) return;
+        seenTypes.add(key);
+        (item.type === 'FunctionDecl' ? functions : customTypes).push(item);
+      };
+      (ast.items || []).forEach(includeType);
+      if (typeof ed.projectTypes === 'function') (ed.projectTypes() || []).forEach(includeType);
       els.bt.innerHTML =
         optGroups(BLOCK_GROUPS, (fn) => `<option value="${fn}">${fn}</option>`) +
         (customTypes.length
           ? `<optgroup label="User-defined function blocks">${customTypes
               .map((item) => `<option value="user:${html(item.name)}">${html(item.name)}</option>`)
+              .join('')}</optgroup>`
+          : '') +
+        (functions.length
+          ? `<optgroup label="Functions">${functions
+              .map((item) => `<option value="fn:${html(item.name)}">${html(item.name)}</option>`)
               .join('')}</optgroup>`
           : '');
       const available = Array.from(els.bt.options || []).some((option) => option.value === previous);
@@ -316,7 +366,7 @@
     }
 
     const syncType = () => {
-      const custom = els.bt.value.indexOf('user:') === 0;
+      const custom = els.bt.value.indexOf('user:') === 0 || els.bt.value.indexOf('fn:') === 0;
       els.bty.disabled = custom || !isTyped(els.bt.value);
     };
     els.bt.addEventListener('change', syncType);
@@ -328,7 +378,7 @@
         return;
       }
       const ast = ed.tryParse();
-      const type = ast && pinType(ast, pin.b, pin.p, pin.d);
+      const type = ast && pinType(ast, pin.b, pin.p, pin.d, resolveType);
       if (els.pinType)
         els.pinType.textContent = `${pin.b}.${pin.p} · ${type || 'type not declared'} · ${pin.d === 'i' ? 'input' : 'output'}`;
       if (type) {
@@ -356,7 +406,7 @@
       if (c) c.classList.add('sel');
       const ast = pin && pin.ld ? ed.tryParse() : null;
       const rungDriven = !!(
-        pin && pin.ld && pin.d === 'i' && ast && ladderMainInput(ast, pin.b) === pin.p
+        pin && pin.ld && pin.d === 'i' && ast && ladderMainInput(ast, pin.b, resolveType) === pin.p
       );
       // Set/Clear value handles both := inputs and => output assignments. The
       // main input is not editable because its value comes from the rung wire.
@@ -486,7 +536,7 @@
     function setInputVariable(pin, name) {
       const ast = ed.tryParse();
       if (!ast) return ed.note(validation.MESSAGES.fixText);
-      const valueError = pinValueError(ast, pin, name);
+      const valueError = pinValueError(ast, pin, name, resolveType);
       if (valueError) return ed.note(valueError);
       const changed = ed.rewrite((next) => {
         const call = callOf(next, pin.b);
@@ -501,9 +551,9 @@
       const ast = ed.tryParse();
       if (!ast) return ed.note(validation.MESSAGES.fixText);
       if (!REF.test(name)) return ed.note('Type a variable or member reference');
-      const targetType = q.typeOfReference(ast, name);
-      const sourceType = pinType(ast, pin.b, pin.p, 'o');
-      const error = compatibilityError(targetType, sourceType ? typeInfo(ast, sourceType) : null, ast, name);
+      const targetType = q.typeOfReference(ast, name, resolveType);
+      const sourceType = pinType(ast, pin.b, pin.p, 'o', resolveType);
+      const error = compatibilityError(targetType, sourceType ? typeInfo(ast, sourceType, resolveType) : null, ast, name, resolveType);
       if (error) return ed.note(error);
       const changed = ed.rewrite((next) => {
         const call = callOf(next, pin.b);
@@ -562,9 +612,12 @@
     /** User-defined data types (structures, enumerations...) declared in this file. */
     function declaredTypeNames(ast) {
       const names = [];
-      (ast.items || []).forEach((item) => {
-        if (item && /Type$/.test(item.type || '') && item.name && names.indexOf(item.name) < 0) names.push(item.name);
-      });
+      const add = (item) => {
+        if (item && (item.type === 'FunctionBlockDecl' || /Type$/.test(item.type || '')) && item.name && names.indexOf(item.name) < 0)
+          names.push(item.name);
+      };
+      (ast.items || []).forEach(add);
+      if (typeof ed.projectTypes === 'function') (ed.projectTypes() || []).forEach(add);
       return names;
     }
 
@@ -918,7 +971,7 @@
         const input = d === 'i' ? { b, p } : sel.pin;
         const ast = ed.tryParse();
         if (!ast) return ed.note(validation.MESSAGES.fixText);
-        const error = pinConnectionError(ast, output, input);
+        const error = pinConnectionError(ast, output, input, resolveType);
         if (error) return ed.note(error);
         const stitch = d === 'i' && !!(ed.fbdConnectActive && ed.fbdConnectActive());
         const done = ed.rewrite((next) => {
@@ -1022,7 +1075,7 @@
      */
     function selectMainPinNeighbours(ast, b, p, d) {
       if (!ast) return false;
-      const main = d === 'i' ? ladderMainInput(ast, b) : ladderMainOutput(ast, b);
+      const main = d === 'i' ? ladderMainInput(ast, b, resolveType) : ladderMainOutput(ast, b, resolveType);
       if (main !== p) return false;
       const neighbours = ladderMainNeighbours(ast, b, d === 'i' ? -1 : 1);
       if (!neighbours.length) return false;
@@ -1049,7 +1102,7 @@
       const call = callOf(ast, pin.b);
       const hasArg =
         pin.d === 'i' && !!call &&
-        ladderMainInput(ast, pin.b) !== pin.p &&
+        ladderMainInput(ast, pin.b, resolveType) !== pin.p &&
         (call.s.args || []).some((x) => x.name === pin.p);
       const hasOutput =
         pin.d === 'o' && !!call &&
@@ -1135,7 +1188,7 @@
           removed += edit.removeScopesOf(rung.body, pin.b, pin.p);
         });
         const call = callOf(ast, pin.b);
-        if (call && pin.d === 'i' && ladderMainInput(ast, pin.b) !== pin.p) {
+        if (call && pin.d === 'i' && ladderMainInput(ast, pin.b, resolveType) !== pin.p) {
           const before = (call.s.args || []).length;
           call.s.args = (call.s.args || []).filter((x) => x.name !== pin.p);
           removed += before - call.s.args.length;
@@ -1162,7 +1215,7 @@
       if (pin.d === 'o') return assignOutputVariable(pin, value);
       const ast = ed.tryParse();
       if (!ast) return ed.note(validation.MESSAGES.fixText);
-      const error = pinValueError(ast, pin, value);
+      const error = pinValueError(ast, pin, value, resolveType);
       if (error) return ed.note(error);
       ed.rewrite((next) => {
         const call = callOf(next, pin.b);
@@ -1189,9 +1242,9 @@
       if (!REF.test(name)) return ed.note('Type the variable name in the name field first');
       const ast = ed.tryParse();
       if (!ast) return ed.note(validation.MESSAGES.fixText);
-      const targetType = q.typeOfReference(ast, name);
-      const sourceType = pinType(ast, pin.b, pin.p, 'o');
-      const error = compatibilityError(targetType, sourceType ? typeInfo(ast, sourceType) : null, ast, name);
+      const targetType = q.typeOfReference(ast, name, resolveType);
+      const sourceType = pinType(ast, pin.b, pin.p, 'o', resolveType);
+      const error = compatibilityError(targetType, sourceType ? typeInfo(ast, sourceType, resolveType) : null, ast, name, resolveType);
       if (error) return ed.note(error);
       const changed = ed.rewrite((next) => {
         const call = q.callNamed(next, pin.b);
@@ -1237,12 +1290,22 @@
 
     els.fbadd.addEventListener('click', () => {
       const type = selectedBlockType();
+      const isFunctionCall = els.bt.value.indexOf('fn:') === 0;
       let name = els.nm.value.trim();
-      const base = (els.bt.value.indexOf('user:') === 0 ? type : els.bt.value).toLowerCase();
+      const base = (isFunctionCall ? type : els.bt.value.indexOf('user:') === 0 ? type : els.bt.value).toLowerCase();
       const ok = ed.rewrite((ast) => {
-        if (!q.findType(ast, type) && els.bt.value.indexOf('user:') === 0) {
-          ed.note(`Function-block type ${type} is no longer declared`);
+        const definition = q.findType(ast, type, resolveType);
+        if (!definition && (els.bt.value.indexOf('user:') === 0 || isFunctionCall)) {
+          ed.note(`${isFunctionCall ? 'Function' : 'Function-block type'} ${type} is no longer declared`);
           return false;
+        }
+        if (isFunctionCall) {
+          if (definition.type !== 'FunctionDecl') {
+            ed.note(`${type} is not a function`);
+            return false;
+          }
+          targetDiagram(ast).body.push({ type: 'FbCall', name: type, args: [], outputs: [] });
+          return;
         }
         if (!name) {
           let number = 1;
@@ -2170,8 +2233,13 @@
 
     }
 
+    const boundPinType = (ast, b, p, d) => pinType(ast, b, p, d, resolveType);
+    const boundPinValueError = (ast, pin, value) => pinValueError(ast, pin, value, resolveType);
+    const boundPinConnectionError = (ast, output, input) => pinConnectionError(ast, output, input, resolveType);
+    const boundLadderMainInput = (ast, instance) => ladderMainInput(ast, instance, resolveType);
+
     return {
-      markPin, clickPin, selectNetwork, showScope, clearNetwork, clearSelection, syncTypes, pinType, pinValueError, pinConnectionError, ladderMainInput,
+      markPin, clickPin, selectNetwork, showScope, clearNetwork, clearSelection, syncTypes, pinType: boundPinType, pinValueError: boundPinValueError, pinConnectionError: boundPinConnectionError, ladderMainInput: boundLadderMainInput,
       clickVariable, consumeVariablePin, setLayoutDocument, getLayoutDocument, getLayoutHistorySnapshot,
       restoreLayoutHistorySnapshot, syncLayoutDocument, toggleLayout, toggleLayoutAll, updateLayoutButton,
       renameLayoutBlock, selectWire, resetSelectedRoute, autoArrangeFreeLayout, get pendingVariable() { return pendingVariable; },

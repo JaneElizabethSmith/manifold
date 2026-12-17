@@ -248,9 +248,10 @@
     const lib = pinsOf(type);
     const ins = lib ? lib.i.slice() : ['in'];
     const outs = lib ? lib.o.slice() : ['out'];
-    // FUN exposes an additional default boolean input. The rung wire always
-    // feeds this pin; SCOPEs connect the function's declared pins separately.
-    if (e.type === 'FunCall' && ins.indexOf('in') < 0) ins.unshift('in');
+    // A legacy FUN call without a known interface exposes a default boolean input.
+    // A function call uses its declared VAR_INPUT pins; the rung wire feeds the
+    // first input pin in that case.
+    if (e.type === 'FunCall' && !(lib && lib.function) && ins.indexOf('in') < 0) ins.unshift('in');
     // A user-defined type may not be in the built-in pin library. Its SCOPEs
     // still describe the named pins: contacts drive inputs, coils read outputs.
     (scopes || []).forEach((sc) => {

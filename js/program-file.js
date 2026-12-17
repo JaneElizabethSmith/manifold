@@ -56,6 +56,63 @@
     return END_KEYWORDS[normalizeKind(kind)] || null;
   }
 
+  const INLINE_DECLARATION_LABELS = {
+    StructType: 'TYPE',
+    EnumType: 'TYPE',
+    DerivedType: 'TYPE',
+    FunctionBlockDecl: 'FUNCTION_BLOCK',
+  };
+
+  /**
+   * Checks the project layout rule for a source file: a POU is its own file and may not
+   * contain inline TYPE or FUNCTION_BLOCK definitions. Custom types and interface-only
+   * blocks belong in .decl files; reusable FUNCTION_BLOCK/FUNCTION implementations live in
+   * their own wrapped source files and are found by project lookup.
+   * Returns an error message, or null when the file follows the rule.
+   */
+  function validateSource(ast, options) {
+    if (!ast || !Array.isArray(ast.items)) return null;
+    const kind = options && options.kind;
+    const name = options && options.name;
+    let items = ast.items;
+    // A bare FUNCTION_BLOCK wrapper containing only VAR blocks is syntactically the same
+    // as an interface declaration. When the parser had no file context it returns that
+    // declaration node; recognize it as the file's own wrapper interface, not inline code.
+    if (
+      items.length === 1 &&
+      items[0] &&
+      items[0].type === 'FunctionBlockDecl' &&
+      kind === 'FUNCTION_BLOCK' &&
+      (!name || items[0].name === name)
+    ) {
+      items = items[0].blocks || [];
+    }
+    const inline = items.find((item) => item && INLINE_DECLARATION_LABELS[item.type]);
+    if (inline) {
+      const label = INLINE_DECLARATION_LABELS[inline.type];
+      const noun = label === 'TYPE' ? 'Custom types' : 'Function-block declarations';
+      const home = label === 'TYPE' ? 'a .decl file' : 'their own source file or a .decl file';
+      return `${noun} belong in ${home}, not inline inside a POU${inline.name ? ' (' + inline.name + ')' : ''}`;
+    }
+    if (kind === 'FUNCTION') {
+      const returnType = options && options.returnType;
+      if (!returnType) return 'a FUNCTION needs a return type: FUNCTION name : type';
+      for (const item of items) {
+        if (!item || item.type !== 'VarBlock') continue;
+        if (item.kind === 'VAR_INPUT') {
+          if (item.retain || item.persistent) return 'FUNCTION inputs cannot be RETAIN or PERSISTENT';
+        } else if (item.kind === 'VAR' || item.kind === 'VAR_CONST') {
+          if (item.retain || item.persistent) return 'FUNCTION local variables cannot be RETAIN or PERSISTENT';
+        } else {
+          return `a FUNCTION cannot declare ${item.kind}; only VAR_INPUT, temporary VAR or VAR_CONST are allowed`;
+        }
+        if (item.vars.some((v) => v.name === name))
+          return `a FUNCTION's result variable '${name}' cannot also be declared as a variable`;
+      }
+    }
+    return null;
+  }
+
   /**
    * Canonical file-name form: lowercase-kebab-case, with a lowercase extension.
    * The final extension is kept separate so names such as `hello-world-type.decl`
@@ -200,19 +257,37 @@
     }
 
     const head = text.slice(0, first.start).trim();
-    const inner = text.slice(nameWord.end, words[endIndex].start).replace(/^[ \t]*\r?\n/, '');
+    let returnType = null;
+    let bodyStart = nameWord.end;
+    if (kind === 'FUNCTION') {
+      const lineEndIndex = text.indexOf('\n', nameWord.end);
+      const lineEnd = lineEndIndex < 0 ? text.length : lineEndIndex;
+      const lineTail = text.slice(nameWord.end, lineEnd).replace(/\/\/.*$/, '').trim();
+      if (lineTail) {
+        const match = /^:\s*(.+)$/.exec(lineTail);
+        if (!match || !match[1].trim()) {
+          return { kind: null, name: null, body: text, wrapped: false, error: 'FUNCTION needs a return type after ":"' };
+        }
+        returnType = match[1].trim();
+      }
+      bodyStart = lineEndIndex < 0 ? lineEnd : lineEndIndex + 1;
+    }
+    const rawInner = text.slice(bodyStart, words[endIndex].start);
+    const inner = kind === 'FUNCTION' ? rawInner : rawInner.replace(/^[ \t]*\r?\n/, '');
     const tail = text.slice(words[endIndex + 1].end).trim();
     const parts = [];
     if (head) parts.push(head);
     const body = dedent(inner).replace(/\s+$/, '');
     if (body) parts.push(body);
     if (tail) parts.push(tail);
-    return {
+    const result = {
       kind,
       name: defaultName(nameWord.word),
       body: parts.length ? parts.join('\n\n') + '\n' : '',
       wrapped: true,
     };
+    if (returnType) result.returnType = returnType;
+    return result;
   }
 
   /**
@@ -220,10 +295,11 @@
    * `wrap(kind, name, body)` writes the chosen POU kind; the two-argument form
    * `wrap(name, body)` is kept for older callers and writes a PROGRAM wrapper.
    */
-  function wrap(kindOrName, nameOrBody, maybeBody) {
+  function wrap(kindOrName, nameOrBody, maybeBody, maybeReturnType) {
     let kind = 'PROGRAM';
     let name;
     let body;
+    let returnType = null;
     if (maybeBody === undefined) {
       name = kindOrName;
       body = nameOrBody;
@@ -233,6 +309,8 @@
       kind = normalized;
       name = nameOrBody;
       body = maybeBody;
+      if (maybeReturnType !== undefined && maybeReturnType !== null)
+        returnType = String(maybeReturnType).trim() || null;
     }
     const endKw = END_KEYWORDS[kind];
     // POU identifiers use lowercase_snake_case even when the source file name
@@ -245,7 +323,9 @@
           .map((line) => (line.trim() ? INDENT + line : ''))
           .join('\n') + '\n'
       : '';
-    return kind + ' ' + identifier + '\n' + inner + endKw + ';\n';
+    const header =
+      kind + ' ' + identifier + (kind === 'FUNCTION' && returnType ? ' : ' + returnType : '');
+    return header + '\n' + inner + endKw + ';\n';
   }
 
   return {
@@ -257,6 +337,7 @@
     kebabCaseFileName,
     normalizeKind,
     unwrap,
+    validateSource,
     wrap,
   };
 });

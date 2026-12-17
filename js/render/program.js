@@ -47,6 +47,27 @@
     const types = {}; // variable name -> type name, for the FBD/LD renderers
     const customTypes = {}; // user FB type name -> interface pins
     const variables = { input: [], output: [] }; // FBD side-column declarations
+    const addCustomType = (decl, alias) => {
+      if (!decl || (decl.type !== 'FunctionBlockDecl' && decl.type !== 'FunctionDecl')) return;
+      const pins =
+        decl.type === 'FunctionDecl'
+          ? { i: [], o: ['out'], function: true }
+          : { i: [], o: [] };
+      (decl.blocks || []).forEach((section) =>
+        section.vars.forEach((v) => {
+          if (decl.type === 'FunctionDecl') {
+            if (section.kind === 'VAR_INPUT') pins.i.push(v.name);
+            return;
+          }
+          if (section.kind === 'VAR_INPUT' || section.kind === 'VAR_IN_OUT')
+            pins.i.push(v.name);
+          if (section.kind === 'VAR_OUTPUT' || section.kind === 'VAR_IN_OUT')
+            pins.o.push(v.name);
+        }),
+      );
+      customTypes[decl.name] = pins;
+      if (alias) customTypes[alias] = pins;
+    };
     ast.items.forEach((it) => {
       if (it.type === 'VarBlock') {
         it.vars.forEach((v) => {
@@ -55,19 +76,40 @@
           if (it.kind === 'VAR_OUTPUT' || it.kind === 'VAR_IN_OUT') variables.output.push(v);
         });
       }
-      if (it.type === 'FunctionBlockDecl') {
-        const pins = { i: [], o: [] };
-        it.blocks.forEach((section) =>
-          section.vars.forEach((v) => {
-            if (section.kind === 'VAR_INPUT' || section.kind === 'VAR_IN_OUT')
-              pins.i.push(v.name);
-            if (section.kind === 'VAR_OUTPUT' || section.kind === 'VAR_IN_OUT')
-              pins.o.push(v.name);
-          }),
-        );
-        customTypes[it.name] = pins;
-      }
+      if (it.type === 'FunctionBlockDecl') addCustomType(it);
     });
+    // Automatic project lookup: custom block/function interfaces may be declared in another file.
+    if (opts && typeof opts.resolveType === 'function') {
+      Object.keys(types).forEach((name) => {
+        const typeRef = String(types[name] || '').trim();
+        const base = typeRef.replace(/^array\s*\[[^\]]+\]\s+of\s+/i, '').trim();
+        if (!base || customTypes[base] || customTypes[typeRef]) return;
+        const declaration = opts.resolveType(base);
+        if (declaration && declaration.type === 'FunctionBlockDecl') addCustomType(declaration, base);
+      });
+      const considerCall = (name) => {
+        if (!name || types[name]) return;
+        const declaration = opts.resolveType(name);
+        if (!declaration || declaration.type !== 'FunctionDecl') return;
+        types[name] = name;
+        addCustomType(declaration, name);
+      };
+      const visitLadder = (list) =>
+        (list || []).forEach((element) => {
+          if (!element) return;
+          if (element.type === 'FunCall') considerCall(element.instance);
+          else if (element.type === 'FbCall') considerCall(element.name);
+          if (element.body) visitLadder(element.body);
+          if (element.branches) element.branches.forEach((branch) => visitLadder(branch.body));
+        });
+      ast.items.forEach((item) => {
+        if (item.type === 'Diagram') {
+          (item.body || []).forEach((statement) => {
+            if (statement.type === 'FbCall') considerCall(statement.name);
+          });
+        } else if (item.type === 'Rung') visitLadder(item.body);
+      });
+    }
     ladder.setTypes(types);
     if (block && block.setCustomTypes) block.setCustomTypes(customTypes);
     ast.items.forEach((it) => {

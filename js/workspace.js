@@ -63,7 +63,7 @@
   function diskText(tab) {
     const pf = programFile();
     return pf && tab.pouKind && tab.pouName && pf.appliesTo(tab.name)
-      ? pf.wrap(tab.pouKind, tab.pouName, tab.content)
+      ? pf.wrap(tab.pouKind, tab.pouName, tab.content, tab.pouReturnType)
       : tab.content;
   }
 
@@ -177,13 +177,16 @@
 
     const isSourceDirty = (tab) =>
       tab.content !== tab.savedContent ||
-      (tabHasWrapper(tab) && (tab.pouKind !== tab.savedPouKind || tab.pouName !== tab.savedPouName));
+      (tabHasWrapper(tab) &&
+        (tab.pouKind !== tab.savedPouKind ||
+          tab.pouName !== tab.savedPouName ||
+          (tab.pouReturnType || null) !== (tab.savedPouReturnType || null)));
 
     /** What the text area shows for a tab: wrapped or bare according to the view toggle. */
     function editorTextFor(tab) {
       const pf = programFile();
       if (showPouWrapper && pf && tab.pouKind && tab.pouName && pf.appliesTo(tab.name))
-        return pf.wrap(tab.pouKind, tab.pouName, tab.content);
+        return pf.wrap(tab.pouKind, tab.pouName, tab.content, tab.pouReturnType);
       return tab.content;
     }
 
@@ -354,6 +357,7 @@
           if (unwrapped.wrapped && !unwrapped.error) {
             tab.pouKind = unwrapped.kind;
             tab.pouName = unwrapped.name;
+            tab.pouReturnType = unwrapped.returnType || null;
             tab.pouError = null;
             tab.content = unwrapped.body;
           } else {
@@ -361,6 +365,7 @@
             // as it is so nothing is lost; saving writes it verbatim until it is fixed.
             tab.pouKind = null;
             tab.pouName = null;
+            tab.pouReturnType = null;
             tab.pouError = unwrapped.error || null;
             tab.content = raw;
           }
@@ -375,7 +380,19 @@
           stIndex.update(tab.path, tab.content, tab.pouName || (pf && pf.defaultName(tab.name)));
         else stIndex.remove(tab.path);
       }
-      if (typeIndex && extensionOf(tab.name) === 'decl') typeIndex.update(tab.path, tab.content);
+      if (typeIndex) {
+        const ext = extensionOf(tab.name);
+        if (ext === 'decl') typeIndex.update(tab.path, tab.content);
+        else if (pf && pf.appliesTo(tab.name)) {
+          if ((tab.pouKind === 'FUNCTION_BLOCK' || tab.pouKind === 'FUNCTION') && tab.pouName)
+            typeIndex.update(tab.path, tab.content, {
+              kind: tab.pouKind,
+              name: tab.pouName,
+              returnType: tab.pouReturnType || null,
+            });
+          else typeIndex.remove(tab.path);
+        }
+      }
       if (extensionOf(tab.name) === 'hd' && ed.hd && ed.hd.getLayoutDocument) {
         tab.layoutDocument = ed.hd.getLayoutDocument();
         tab.layoutContent = layoutContentFor(tab);
@@ -647,6 +664,7 @@
         let content = fileText;
         let pouKind = null;
         let pouName = null;
+        let pouReturnType = null;
         let pouError = null;
         if (pf && pf.appliesTo(descriptor.name)) {
           const unwrapped = pf.unwrap(fileText);
@@ -654,6 +672,7 @@
             content = unwrapped.body;
             pouKind = unwrapped.kind || 'PROGRAM';
             pouName = unwrapped.name || pf.defaultName(descriptor.name);
+            pouReturnType = unwrapped.returnType || null;
           } else if (!unwrapped.error) {
             // An older bare file is still treated as one program when it is next saved.
             content = unwrapped.body;
@@ -674,9 +693,11 @@
           savedContent: content,
           pouKind,
           pouName,
+          pouReturnType,
           pouError,
           savedPouKind: pouKind,
           savedPouName: pouName,
+          savedPouReturnType: pouReturnType,
           viewText: '',
           layoutDocument: sidecar.document,
           layoutContent: sidecar.content,
@@ -754,6 +775,7 @@
             tab.savedContent = tab.content;
             tab.savedPouKind = tab.pouKind;
             tab.savedPouName = tab.pouName;
+            tab.savedPouReturnType = tab.pouReturnType || null;
           }
           if (layoutDirty && hasSidecar(tab.name)) {
             const parent = await directoryHandle(parentPath(tab.path), false);
@@ -800,6 +822,7 @@
           tab.savedContent = tab.content;
           tab.savedPouKind = tab.pouKind;
           tab.savedPouName = tab.pouName;
+          tab.savedPouReturnType = tab.pouReturnType || null;
         }
         tab.sourceDirty = isSourceDirty(tab);
         tab.layoutDirty = (tab.layoutContent || '') !== (tab.layoutSavedContent || '');
@@ -843,12 +866,14 @@
       const hdFiles = [];
       const stFiles = [];
       const declFiles = [];
+      const wrappedFiles = []; // source POUs that may define reusable FUNCTION_BLOCK/FUNCTION types
       const runnableFiles = []; // the programs a project.iec can run: .ld, .fbd, .sfc and .st files
       const walk = (node) =>
         (node.children || []).forEach((child) => {
           if (child.kind === 'directory') return walk(child);
           const ext = extensionOf(child.name);
           if (['ld', 'fbd', 'sfc', 'st'].indexOf(ext) >= 0) runnableFiles.push(child);
+          if (['il', 'ld', 'fbd', 'sfc', 'st'].indexOf(ext) >= 0) wrappedFiles.push(child);
           if (ext === 'hd') hdFiles.push(child);
           else if (ext === 'st') stFiles.push(child);
           else if (ext === 'decl') declFiles.push(child);
@@ -863,6 +888,7 @@
           return {
             kind: open.pouKind || null,
             name: open.pouName || (pf && pf.defaultName(file.name)),
+            returnType: open.pouReturnType || null,
             text: open.content,
           };
         }
@@ -874,6 +900,7 @@
               return {
                 kind: unwrapped.kind || 'PROGRAM',
                 name: unwrapped.name || pf.defaultName(file.name),
+                returnType: unwrapped.returnType || null,
                 text: unwrapped.body,
               };
             }
@@ -936,7 +963,19 @@
             // A file that cannot be read is left out of the index.
           }
         }
+        for (const file of wrappedFiles) {
+          const info = await infoFor(file);
+          if (info && (info.kind === 'FUNCTION_BLOCK' || info.kind === 'FUNCTION'))
+            entries.push({
+              path: file.path,
+              text: info.text,
+              meta: { kind: info.kind, name: info.name, returnType: info.returnType || null },
+            });
+        }
         typeIndex.replaceAll(entries);
+        const clashes = typeIndex.duplicates();
+        if (clashes.length)
+          ed.note(`The declaration ${clashes[0].name} is defined in ${clashes[0].paths.join(' and ')}; the first one is used.`);
       }
 
       // What a project file may name: runnable PROGRAM files (named by their wrapper)
@@ -956,7 +995,7 @@
       }
 
       const tab = activeTab();
-      if (tab && ['hd', 'iec'].indexOf(extensionOf(tab.name)) >= 0) ed.update();
+      if (tab) ed.update();
     }
     // Files with a graphical layout kept in a companion .json file: .fbd and .hd.
     const hasSidecar = (name) => ['fbd', 'hd'].indexOf(extensionOf(name)) >= 0;
@@ -1341,6 +1380,17 @@
     // The names a project.iec may use; empty until a folder was scanned, so nothing is reported missing before then.
     ed.projectContext = () => (projectNames.known ? { programs: projectNames.programs, blocks: projectNames.blocks } : {});
     ed.resolveType = typeIndex ? (name) => typeIndex.resolve(name) : null;
+    ed.projectTypes = typeIndex ? () => typeIndex.nodes() : null;
+    ed.validateSource = (ast) => {
+      const tab = activeTab();
+      const pf = programFile();
+      if (!tab || !pf || !pf.appliesTo(tab.name)) return null;
+      return pf.validateSource(ast, {
+        kind: tab.pouKind,
+        name: tab.pouName,
+        returnType: tab.pouReturnType || null,
+      });
+    };
     ed.holonNames = holonIndex ? () => holonIndex.names() : null;
     ed.onLayoutUpdate = syncActiveDraft;
 

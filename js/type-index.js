@@ -1,6 +1,10 @@
 /*
- * Indexes user-declared data types from .decl files for diagrams that expand STRUCT members.
- * Pure: the workspace supplies parsed source text; this module keeps only named type nodes.
+ * Indexes project-level declarations for diagrams and editors:
+ *   - .decl files provide custom data types and interface-only FUNCTION_BLOCK declarations;
+ *   - FUNCTION_BLOCK/FUNCTION source files provide their own reusable POU definition.
+ *
+ * Pure: the workspace supplies parsed source text and optional wrapper metadata; this module
+ * keeps only named declaration/POU nodes and resolves them by name across the project.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -8,17 +12,52 @@
 })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
 
+  const TYPE_NODES = ['StructType', 'EnumType', 'DerivedType', 'FunctionBlockDecl'];
+
   function createIndex(parse) {
     const byPath = new Map();
     let version = 0;
 
-    function update(path, text) {
+    const interfaceBlocks = (ast) => (ast && Array.isArray(ast.items) ? ast.items : [])
+      .filter((item) => item && item.type === 'VarBlock');
+
+    function sourceDefinition(kind, name, ast, line, returnType) {
+      if (kind === 'FUNCTION_BLOCK')
+        return { type: 'FunctionBlockDecl', name, blocks: interfaceBlocks(ast), line: line || (ast && ast.line) };
+      if (kind === 'FUNCTION')
+        return {
+          type: 'FunctionDecl',
+          name,
+          returnType: returnType || null,
+          blocks: interfaceBlocks(ast),
+          body: (ast && Array.isArray(ast.items) ? ast.items : []).slice(),
+          line: line || (ast && ast.line),
+        };
+      return null;
+    }
+
+    function update(path, text, meta) {
       let types;
       try {
         const ast = parse(text);
-        types = ast.items.filter((item) =>
-          ['StructType', 'EnumType', 'DerivedType', 'FunctionBlockDecl'].includes(item.type),
-        );
+        const kind = meta && meta.kind;
+        const name = meta && meta.name;
+        if (kind) {
+          const def = sourceDefinition(
+            kind,
+            name || ast.name || path.split('/').pop().replace(/\.[^.]+$/, ''),
+            ast,
+            null,
+            meta && meta.returnType,
+          );
+          types = def ? [def] : [];
+        } else if (ast.kind && ast.name) {
+          const def = sourceDefinition(ast.kind, ast.name, ast, null, ast.returnType);
+          // Declarations inside executable POU files are ignored (and flagged by validation).
+          types = def ? [def] : [];
+        } else {
+          types = (ast.items || []).filter((item) => item && TYPE_NODES.includes(item.type));
+        }
       } catch (error) {
         return { ok: false, error: error.message };
       }
@@ -40,7 +79,7 @@
       });
       const errors = {};
       files.forEach((file) => {
-        const result = update(file.path, file.text);
+        const result = update(file.path, file.text, file.meta);
         if (!result.ok) errors[file.path] = result.error;
       });
       return errors;
@@ -55,9 +94,45 @@
       }
       return null;
     };
-    const names = () => Array.from(new Set(sortedPaths().flatMap((path) => byPath.get(path).map((type) => type.name)))).sort();
+    const nodes = () => {
+      const seen = new Set();
+      const out = [];
+      sortedPaths().forEach((path) => {
+        byPath.get(path).forEach((node) => {
+          const key = String(node.name).toLowerCase();
+          if (seen.has(key)) return;
+          seen.add(key);
+          out.push(node);
+        });
+      });
+      return out;
+    };
+    const names = () => Array.from(new Set(nodes().map((node) => node.name))).sort();
+    const duplicates = () => {
+      const groups = {};
+      sortedPaths().forEach((path) => {
+        byPath.get(path).forEach((node) => {
+          const key = String(node.name).toLowerCase();
+          const group = groups[key] || (groups[key] = { name: node.name, paths: [] });
+          if (!group.paths.includes(path)) group.paths.push(path);
+        });
+      });
+      return Object.keys(groups)
+        .filter((key) => groups[key].paths.length > 1)
+        .sort()
+        .map((key) => groups[key]);
+    };
 
-    return { update, remove, replaceAll, resolve, names, get version() { return version; } };
+    return {
+      update,
+      remove,
+      replaceAll,
+      resolve,
+      nodes,
+      names,
+      duplicates,
+      get version() { return version; },
+    };
   }
 
   return { createIndex };

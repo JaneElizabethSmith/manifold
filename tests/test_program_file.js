@@ -53,14 +53,21 @@ test('wrap writes PROGRAM name ... END_PROGRAM; around the indented editor text'
 
 test('wrap and unwrap support PROGRAM, FUNCTION_BLOCK and FUNCTION wrappers', () => {
   ['PROGRAM', 'FUNCTION_BLOCK', 'FUNCTION'].forEach((kind) => {
-    const wrapped = programFile.wrap(kind, 'simple_unit', EDITOR);
-    assert(wrapped.startsWith(kind + ' simple_unit\n'), kind + ' header');
+    const wrapped =
+      kind === 'FUNCTION'
+        ? programFile.wrap(kind, 'simple_unit', EDITOR, 'real')
+        : programFile.wrap(kind, 'simple_unit', EDITOR);
+    assert(
+      wrapped.startsWith(kind === 'FUNCTION' ? 'FUNCTION simple_unit : real\n' : kind + ' simple_unit\n'),
+      kind + ' header',
+    );
     assert(wrapped.endsWith(programFile.endKeyword(kind) + ';\n'), kind + ' footer');
     const u = programFile.unwrap(wrapped);
     assert.equal(u.wrapped, true);
     assert.equal(u.kind, kind);
     assert.equal(u.name, 'simple_unit');
     assert.equal(u.body, EDITOR);
+    if (kind === 'FUNCTION') assert.equal(u.returnType, 'real');
   });
   assert.equal(programFile.normalizeKind('function_block'), 'FUNCTION_BLOCK');
   assert.equal(programFile.normalizeKind('nonsense'), null);
@@ -192,31 +199,117 @@ test('wrap always writes a lowercase_snake_case PROGRAM name', () => {
   assert(programFile.wrap('SET_IDLE_PROGRAM', '').startsWith('PROGRAM set_idle_program\n'));
 });
 
-test('every example file is stored with a PROGRAM wrapper that the editor does not show', () => {
+test('every example file is stored with a POU wrapper that the editor does not show', () => {
   const dir = path.join(__dirname, '..', 'examples');
-  const files = fs.readdirSync(dir).filter((f) => programFile.appliesTo(f));
+  const files = [];
+  const walk = (folder, prefix) => {
+    fs.readdirSync(folder, { withFileTypes: true }).forEach((entry) => {
+      const relative = prefix ? prefix + '/' + entry.name : entry.name;
+      if (entry.isDirectory()) walk(path.join(folder, entry.name), relative);
+      else if (programFile.appliesTo(entry.name)) files.push(relative);
+    });
+  };
+  walk(dir, '');
   assert(files.length > 10);
-  files.forEach((f) => {
-    const text = fs.readFileSync(path.join(dir, f), 'utf8');
-    assert(/^[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+$/.test(f), f + ': lowercase-kebab-case filename');
-    assert(/^PROGRAM [a-z][a-z0-9]*(?:_[a-z0-9]+)*\n/.test(text), f + ': lowercase_snake_case PROGRAM');
-    assert(text.endsWith('END_PROGRAM;\n'), f + ' ends with END_PROGRAM;');
+  files.forEach((relative) => {
+    const f = path.basename(relative);
+    const text = fs.readFileSync(path.join(dir, relative), 'utf8');
+    assert(/^[a-z0-9]+(?:-[a-z0-9]+)*\.[a-z0-9]+$/.test(f), relative + ': lowercase-kebab-case filename');
+    assert(
+      /^(?:PROGRAM|FUNCTION_BLOCK|FUNCTION) [a-z][a-z0-9]*(?:_[a-z0-9]+)*\n/.test(text),
+      relative + ': lowercase_snake_case POU name in its wrapper',
+    );
     const u = programFile.unwrap(text);
-    assert.equal(u.wrapped, true, f);
-    assert.equal(u.name, programFile.defaultName(f), f + ': program name');
-    assert(!/PROGRAM/.test(u.body.replace(/\/\/[^\n]*|\(\*[^]*?\*\)/g, '')), f + ': hidden in the editor');
-    assert.equal(programFile.wrap(u.name, u.body), text, f + ' is stored in canonical form');
+    assert.equal(u.wrapped, true, relative);
+    assert(programFile.POU_KINDS.includes(u.kind), relative + ': known POU kind');
+    assert(text.endsWith(programFile.endKeyword(u.kind) + ';\n'), relative + ': ends with its END keyword');
+    assert.equal(u.name, programFile.defaultName(f), relative + ': POU name');
+    assert.equal(programFile.validateSource(IL.parse(u.body), u), null, relative + ': no inline declarations');
+    assert.equal(programFile.wrap(u.kind, u.name, u.body), text, relative + ' is stored in canonical form');
   });
+});
+
+test('bundled example declaration and POU names are unique project-wide', () => {
+  const dir = path.join(__dirname, '..', 'examples');
+  const names = new Map();
+  const add = (name, file) => {
+    const key = String(name).toLowerCase();
+    assert(!names.has(key), `${name} is declared in ${names.get(key)} and ${file}`);
+    names.set(key, file);
+  };
+  const walk = (folder, prefix) => {
+    fs.readdirSync(folder, { withFileTypes: true }).forEach((entry) => {
+      const relative = prefix ? prefix + '/' + entry.name : entry.name;
+      const full = path.join(folder, entry.name);
+      if (entry.isDirectory()) return walk(full, relative);
+      if (/^[a-z0-9]+(?:-[a-z0-9]+)*\.decl$/.test(entry.name)) {
+        IL.parse(fs.readFileSync(full, 'utf8')).items.forEach((item) => {
+          if (['StructType', 'EnumType', 'DerivedType', 'FunctionBlockDecl'].includes(item.type))
+            add(item.name, relative);
+        });
+      } else if (programFile.appliesTo(entry.name)) {
+        const u = programFile.unwrap(fs.readFileSync(full, 'utf8'));
+        if (u.wrapped && (u.kind === 'FUNCTION_BLOCK' || u.kind === 'FUNCTION')) add(u.name, relative);
+      }
+    });
+  };
+  walk(dir, '');
+  assert(names.has('delay_real'));
+  assert(names.has('machine_state_t'));
+  assert(!names.has('motor_state_t') || names.get('motor_state_t') === 'global-declarations.decl');
+});
+
+test('source validation rejects inline TYPE and FUNCTION_BLOCK declarations', () => {
+  const ast = IL.parse('TYPE local_t : int; END_TYPE;\nVAR\n\tx : bool;\nEND_VAR;\n');
+  assert.match(programFile.validateSource(ast, { kind: 'PROGRAM', name: 'demo' }), /Custom types belong in a \.decl file/);
+  const fb = IL.parse('FUNCTION_BLOCK helper\n\tVAR_INPUT\n\t\tx : bool;\n\tEND_VAR;\nEND_FUNCTION_BLOCK;\n');
+  assert.match(programFile.validateSource(fb, { kind: 'PROGRAM', name: 'demo' }), /Function-block declarations belong/);
+  assert.equal(programFile.validateSource(fb, { kind: 'FUNCTION_BLOCK', name: 'helper' }), null);
+  const source = IL.parse('VAR_INPUT\n\tx : bool;\nEND_VAR;\nRUNG r\n\tXIC x;\n\tOTE y;\nEND_RUNG;\n');
+  assert.equal(programFile.validateSource(source, { kind: 'FUNCTION_BLOCK', name: 'helper' }), null);
+});
+
+test('function declaration validation requires a return type and stateless declarations', () => {
+  const ast = IL.parse('VAR_INPUT\n\tx : real;\nEND_VAR;\nRUNG r\n\tXIC x;\n\tOTE y;\nEND_RUNG;\n');
+  assert.match(
+    programFile.validateSource(ast, { kind: 'FUNCTION', name: 'scale_value' }),
+    /needs a return type/,
+  );
+  assert.equal(
+    programFile.validateSource(ast, { kind: 'FUNCTION', name: 'scale_value', returnType: 'real' }),
+    null,
+  );
+  assert.match(
+    programFile.validateSource(
+      IL.parse('VAR_OUTPUT\n\tout : real;\nEND_VAR;\n'),
+      { kind: 'FUNCTION', name: 'scale_value', returnType: 'real' },
+    ),
+    /cannot declare VAR_OUTPUT/,
+  );
+  assert.match(
+    programFile.validateSource(
+      IL.parse('VAR\n\tscale_value : bool;\nEND_VAR;\n'),
+      { kind: 'FUNCTION', name: 'scale_value', returnType: 'real' },
+    ),
+    /cannot also be declared as a variable/,
+  );
 });
 
 test('the parser accepts POU wrappers natively and prints them canonically', () => {
   ['PROGRAM', 'FUNCTION_BLOCK', 'FUNCTION'].forEach((kind) => {
     const body = 'VAR\n\tmotor : bool;\nEND_VAR;\n\nLOOP drive\n\tmotor := TRUE;\nEND_LOOP;\n';
-    const wrapped = programFile.wrap(kind, 'simple_unit', body);
+    const wrapped =
+      kind === 'FUNCTION'
+        ? programFile.wrap(kind, 'simple_unit', body, 'real')
+        : programFile.wrap(kind, 'simple_unit', body);
     const ast = IL.parse(wrapped);
     assert.equal(ast.type, 'Program');
     assert.equal(ast.kind, kind);
     assert.equal(ast.name, 'simple_unit');
+    if (kind === 'FUNCTION') {
+      assert.equal(ast.returnType, 'real');
+      assert.equal(programFile.unwrap(IL.print(ast)).returnType, 'real');
+    }
     assert.equal(IL.print(ast), wrapped, kind + ' wrapper round-trips');
     assert.equal(programFile.unwrap(IL.print(ast)).body, body);
   });
@@ -246,6 +339,10 @@ test('the workspace and text-editor toolbar own the show/hide wrapper view toggl
   assert.match(workspace, /setPouWrapperShown/);
   assert.match(workspace, /canTogglePouWrapper/);
   assert.match(workspace, /info\.kind === 'PROGRAM'/);
+  assert.match(workspace, /wrappedFiles/);
+  assert.match(workspace, /typeIndex\.update\(tab\.path, tab\.content, \{\s*kind: tab\.pouKind/);
+  assert.match(workspace, /ed\.projectTypes/);
+  assert.match(workspace, /ed\.validateSource/);
   assert.match(toolbar, /ft-wrap/);
   assert.match(toolbar, /Show wrapper \(PROGRAM, FUNCTION_BLOCK or FUNCTION\)/);
   assert.match(toolbar, /togglePouWrapper/);

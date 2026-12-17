@@ -29,8 +29,24 @@ function readSource(file) {
   const sourcePath = fs.existsSync(examplePath) ? examplePath : fixturePath;
   return readExample(sourcePath);
 }
+function projectDeclarations(file) {
+  const files = [];
+  if (file === 'pid-layout.fbd')
+    files.push(path.join(__dirname, 'fixtures', 'pid-declarations.decl'));
+  if (file === 'feedback-state.fbd')
+    files.push(path.join(ROOT, 'examples', 'helpers', 'delay-real.fbd'));
+  const declarations = [];
+  files.forEach((declPath) => {
+    const parsed = IL.parse(fs.readFileSync(declPath, 'utf8'));
+    parsed.items.forEach((item) => {
+      if (item.type === 'FunctionBlockDecl') declarations.push(item);
+    });
+  });
+  return declarations;
+}
 function load(file) {
   const ast = IL.parse(readSource(file));
+  projectDeclarations(file).forEach((declaration) => ast.items.unshift(declaration));
   const types = {};
   ast.items
     .filter((i) => i.type === 'VarBlock')
@@ -943,6 +959,35 @@ test('examples are stable under parse and print', () => {
     const src = readSource(f);
     assert.strictEqual(IL.print(IL.parse(src)), src, f);
   });
+});
+
+test('renderProgram resolves a custom block interface from the project type index', () => {
+  const { createIndex } = require(path.join(ROOT, 'js/type-index.js'));
+  const types = createIndex(IL.parse);
+  types.update('examples/helpers/pid-user.decl', fs.readFileSync(path.join(ROOT, 'examples', 'helpers', 'pid-user.decl'), 'utf8'));
+  const ast = IL.parse('VAR\n\tpid1 : pid_user;\nEND_VAR;\nDIAGRAM d\n\tpid1(setpoint := x, signal => y);\nEND_DIAGRAM;\n');
+  const svg = renderProgram(ast, { resolveType: (name) => types.resolve(name) });
+  ['setpoint', 'feed_forward', 'signal'].forEach((pin) => {
+    assert(svg.includes(`data-b="pid1" data-p="${pin}"`), `pin ${pin} is drawn from the project interface`);
+  });
+});
+
+test('renderProgram draws a direct function call with its project interface and out result pin', () => {
+  const { createIndex } = require(path.join(ROOT, 'js/type-index.js'));
+  const types = createIndex(IL.parse);
+  types.update('examples/helpers/scale-value.fbd', 'VAR_INPUT\n\tx : real;\n\tgain : real;\nEND_VAR;\nRUNG body\n\tNMI x;\n\tMUL gain;\n\tNMO scale_value;\nEND_RUNG;', {
+    kind: 'FUNCTION',
+    name: 'scale_value',
+    returnType: 'real',
+  });
+  const ast = IL.parse('VAR_INPUT\n\ta : real;\nEND_VAR;\nVAR_OUTPUT\n\tscaled : real;\nEND_VAR;\nDIAGRAM d\n\tscale_value(x := a, gain := 2.0, out => scaled);\nEND_DIAGRAM;\n');
+  const svg = renderProgram(ast, { resolveType: (name) => types.resolve(name) });
+  assert(svg.includes('data-blockname="scale_value"'), 'function call is labelled with the function name');
+  ['x', 'gain'].forEach((pin) => {
+    assert(svg.includes(`data-b="scale_value" data-p="${pin}" data-d="i"`), `input pin ${pin} is drawn`);
+  });
+  assert(svg.includes('data-b="scale_value" data-p="out" data-d="o"'), 'result pin out is drawn');
+  assert(svg.includes('data-out-pin="out" data-out-target="scaled"'), 'result target is drawn');
 });
 
 test('function-block example: every new block shows its pins', () => {

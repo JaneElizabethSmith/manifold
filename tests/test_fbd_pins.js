@@ -80,6 +80,48 @@ test('typeOfReference resolves scalar variables and custom function-block pins',
   assert.strictEqual(q.typeOfReference(program, 'limits.low'), 'REAL');
 });
 
+test('custom function-block interfaces resolve automatically from another project file', () => {
+  const { createIndex } = require(path.join(ROOT, 'js/type-index.js'));
+  const types = createIndex(IL.parse);
+  types.update('examples/helpers/pid-user.decl', `FUNCTION_BLOCK pid_user
+	VAR_INPUT
+		setpoint : real;
+		feed_forward : real;
+	END_VAR;
+	VAR_OUTPUT
+		signal : real;
+	END_VAR;
+END_FUNCTION_BLOCK;
+`);
+  const program = IL.parse('VAR\n\tpid1 : pid_user;\nEND_VAR;\nDIAGRAM d\n\tpid1(setpoint := x);\nEND_DIAGRAM;\n');
+  const resolveType = (name) => types.resolve(name);
+  assert.strictEqual(q.findType(program, 'pid_user', resolveType).name, 'pid_user');
+  assert.strictEqual(q.memberOfType(program, 'pid_user', 'signal', resolveType).typeRef, 'real');
+  assert.strictEqual(fbd.pinType(program, 'pid1', 'setpoint', 'i', resolveType), 'real');
+  assert.strictEqual(fbd.pinType(program, 'pid1', 'signal', 'o', resolveType), 'real');
+  assert.strictEqual(fbd.pinValueError(program, { b: 'pid1', p: 'setpoint' }, '1.5', resolveType), null);
+  assert.strictEqual(fbd.ladderMainInput(program, 'pid1', resolveType), null);
+});
+
+test('function calls use a project FunctionDecl directly without an instance declaration', () => {
+  const { createIndex } = require(path.join(ROOT, 'js/type-index.js'));
+  const types = createIndex(IL.parse);
+  types.update('examples/helpers/scale-value.fbd', 'VAR_INPUT\n\tx : real;\n\tgain : real;\nEND_VAR;\nRUNG body\n\tNMI x;\n\tMUL gain;\n\tNMO scale_value;\nEND_RUNG;', {
+    kind: 'FUNCTION',
+    name: 'scale_value',
+    returnType: 'real',
+  });
+  const program = IL.parse('VAR_INPUT\n\ta : real;\nEND_VAR;\nDIAGRAM d\n\tscale_value(x := a, gain := 2.0, out => scaled);\nEND_DIAGRAM;\n');
+  const resolveType = (name) => types.resolve(name);
+  assert.strictEqual(q.findType(program, 'scale_value', resolveType).type, 'FunctionDecl');
+  assert.strictEqual(q.memberOfType(program, 'scale_value', 'x', resolveType).typeRef, 'real');
+  assert.strictEqual(q.memberOfType(program, 'scale_value', 'out', resolveType).typeRef, 'real');
+  assert.strictEqual(fbd.pinType(program, 'scale_value', 'x', 'i', resolveType), 'real');
+  assert.strictEqual(fbd.pinType(program, 'scale_value', 'out', 'o', resolveType), 'real');
+  assert.strictEqual(fbd.pinType(program, 'scale_value', 'gain', 'o', resolveType), null);
+  assert.strictEqual(types.resolve('scale_value').returnType, 'real');
+});
+
 test('custom function-block input/output pin types come from its declared interface', () => {
   const program = ast();
   assert.strictEqual(fbd.pinType(program, 'drive1', 'enable', 'i'), 'BOOL');

@@ -1,13 +1,4 @@
 PROGRAM feedback_state
-	FUNCTION_BLOCK delay_real
-		VAR_INPUT
-			in : real;
-		END_VAR;
-		VAR_OUTPUT
-			out : real;
-		END_VAR;
-	END_FUNCTION_BLOCK;
-
 	// Recursive loop: the running total needs its own previous value.
 	// The wire out of delay1 reads the previous scan, which is what makes
 	// this loop legal. Without a block that keeps state it would be an error.

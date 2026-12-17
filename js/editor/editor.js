@@ -255,6 +255,13 @@
 
       /** Shows the status line for a parsed program: the first error, or the counts of the mode. */
       ed.statusFor = (ast) => {
+        if (typeof ed.validateSource === 'function') {
+          const issue = ed.validateSource(ast);
+          if (issue) {
+            ed.note(issue);
+            return;
+          }
+        }
         const holonDiagnostics = ed.holonDiagnostics(ast);
         const firstError = holonDiagnostics.find((d) => d.severity === 'error');
         if (firstError) {

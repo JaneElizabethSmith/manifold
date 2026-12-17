@@ -1,17 +1,7 @@
 PROGRAM scope_sfc
-	FUNCTION_BLOCK pid_controller_user
-		// Interface only. The application author supplies the controller implementation.
-		VAR_INPUT
-			setpoint : real;
-		END_VAR;
-		VAR_OUTPUT
-			signal : real;
-		END_VAR;
-	END_FUNCTION_BLOCK;
-
 	// In a step, SCOPE drives one pin of a function block instance, and only
 	// while that step is active. When the step ends the pin is released again.
-	// The user-defined pid_controller_user interface is declared above; its implementation is supplied by the application/runtime.
+	// The user-defined pid_controller_user interface is declared in helpers/pid-controller-user.decl; its implementation is supplied by the application/runtime.
 	VAR_INPUT
 		start_pb : bool;
 		at_speed : bool;

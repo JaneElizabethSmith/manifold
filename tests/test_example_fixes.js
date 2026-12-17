@@ -22,11 +22,12 @@ const body = (name) => programFile.unwrap(read(name)).body;
 
 // Enumeration values are lowercase by convention.
 {
-  const ast = IL.parse(body('user-types.st'));
+  const ast = IL.parse(read('helpers/user-types.decl'));
   const enums = ast.items.filter((item) => item.type === 'EnumType');
-  assert(enums.length, 'user-types.st declares an enumeration');
+  assert(enums.length, 'helpers/user-types.decl declares an enumeration');
   enums.forEach((e) => e.values.forEach((v) => assert.strictEqual(v, v.toLowerCase(), `enum value ${v}`)));
   assert(!/#[A-Z]/.test(read('user-types.st')), 'enum literals are lowercase too');
+  assert(!/\b(?:TYPE|FUNCTION_BLOCK)\b/.test(body('user-types.st')), 'user-types.st has no inline declarations');
 }
 
 // The declaration example is in canonical form, one enum value per line.
@@ -36,12 +37,15 @@ const body = (name) => programFile.unwrap(read(name)).body;
   assert(/^\trunning,\n\tfaulted\n/m.test(text), 'running and faulted are on separate lines');
 }
 
-// The PID interface in the parallel SFC example is called pid_user.
+// The PID interface for the parallel SFC example lives in its own declaration file.
 {
   const text = read('parallel-sync-actions.sfc');
-  assert(/FUNCTION_BLOCK pid_user\b/.test(text));
+  const declaration = read('helpers/pid-user.decl');
+  assert(/FUNCTION_BLOCK pid_user\b/.test(declaration));
   assert(/pid1 : pid_user;/.test(text));
+  assert(!/FUNCTION_BLOCK/.test(body('parallel-sync-actions.sfc')), 'no inline POU declarations');
   IL.parse(body('parallel-sync-actions.sfc'));
+  IL.parse(declaration);
 }
 
 console.log('example fix tests passed');

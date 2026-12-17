@@ -146,17 +146,31 @@
     return d;
   }
 
-  function findType(ast, name) {
-    return (
+  function findType(ast, name, resolveType) {
+    const local =
       ast.items.find(
         (item) =>
           (item.type === 'StructType' ||
             item.type === 'EnumType' ||
             item.type === 'DerivedType' ||
-            item.type === 'FunctionBlockDecl') &&
+            item.type === 'FunctionBlockDecl' ||
+            item.type === 'FunctionDecl') &&
           item.name === name,
-      ) || null
-    );
+      ) || null;
+    if (local) return local;
+    if (typeof resolveType === 'function') {
+      const external = resolveType(name);
+      if (
+        external &&
+        (external.type === 'StructType' ||
+          external.type === 'EnumType' ||
+          external.type === 'DerivedType' ||
+          external.type === 'FunctionBlockDecl' ||
+          external.type === 'FunctionDecl')
+      )
+        return external;
+    }
+    return null;
   }
 
   /** Remove any outer ARRAY layers to obtain the type of an array element. */
@@ -169,13 +183,22 @@
   }
 
   /** A named member of a STRUCT or user-defined FUNCTION_BLOCK interface. */
-  function memberOfType(ast, typeRef, memberName) {
-    const definition = findType(ast, baseTypeRef(typeRef));
+  function memberOfType(ast, typeRef, memberName, resolveType) {
+    const definition = findType(ast, baseTypeRef(typeRef), resolveType);
     if (!definition) return null;
     if (definition.type === 'StructType')
       return definition.vars.find((member) => member.name === memberName) || null;
     if (definition.type === 'FunctionBlockDecl') {
       for (const section of definition.blocks) {
+        const member = section.vars.find((candidate) => candidate.name === memberName);
+        if (member) return member;
+      }
+    }
+    if (definition.type === 'FunctionDecl') {
+      if (memberName === 'out')
+        return { type: 'VarDecl', name: 'out', address: null, typeRef: definition.returnType || '?', init: null };
+      for (const section of definition.blocks || []) {
+        if (section.kind !== 'VAR_INPUT') continue;
         const member = section.vars.find((candidate) => candidate.name === memberName);
         if (member) return member;
       }
@@ -189,7 +212,7 @@
    * this helper follows only the declared member types and returns the final
    * VarDecl, or null when the path cannot be resolved from known declarations.
    */
-  function resolveMember(ast, accessPath) {
+  function resolveMember(ast, accessPath, resolveType) {
     const path = String(accessPath || '');
     const rootMatch = /^([A-Za-z_][A-Za-z0-9_]*)/.exec(path);
     if (!rootMatch) return null;
@@ -211,14 +234,14 @@
     }
     if (!memberNames.length) return null;
     for (const memberName of memberNames) {
-      declaration = memberOfType(ast, declaration.typeRef, memberName);
+      declaration = memberOfType(ast, declaration.typeRef, memberName, resolveType);
       if (!declaration) return null;
     }
     return declaration;
   }
 
   /** Resolve a complete variable/member/array reference to its declared type. */
-  function typeOfReference(ast, accessPath) {
+  function typeOfReference(ast, accessPath, resolveType) {
     const path = String(accessPath || '').trim();
     const rootMatch = /^([A-Za-z_][A-Za-z0-9_]*)/.exec(path);
     if (!rootMatch) return null;
@@ -240,7 +263,7 @@
       if (path[index] === '.') {
         const memberMatch = /^[A-Za-z_][A-Za-z0-9_]*/.exec(path.slice(index + 1));
         if (!memberMatch) return null;
-        const member = memberOfType(ast, typeRef, memberMatch[0]);
+        const member = memberOfType(ast, typeRef, memberMatch[0], resolveType);
         if (!member) return null;
         typeRef = member.typeRef;
         index += memberMatch[0].length + 1;
