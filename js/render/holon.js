@@ -243,7 +243,7 @@
         const plug = p.side === 'out';
         row += rect(`hd-adapter-glyph ${plug ? 'hd-plug' : 'hd-socket'}`, edge - GLYPH / 2, py - GLYPH / 2, GLYPH, GLYPH, 2);
         row += plug ? rect('hd-adapter-prong', edge + GLYPH / 2, py - 2.5, 4, 5) : rect('hd-adapter-slot', edge + 1.5, py - 2.5, 3, 5);
-      } else row += `<circle class="hd-pin ${cls}" cx="${edge}" cy="${py}" r="3.2"/>`;
+      } else row += `<circle class="hd-pin ${cls}" cx="${edge}" cy="${py}" r="4.2"/>`;
       const typeText = p.type ? `: ${p.type}` : '';
       const tw = typeText ? (typeText.length) * SMALL_W : 0;
       if (inward) {
@@ -533,7 +533,8 @@
       `<g class="hd-pinrow hd-algorithm-pin" data-pin="${esc(ref)}" data-pin-side="${side}" ` +
       `data-pin-kind="data" data-pin-type="${esc(type || '?')}" data-pin-owner="${owner}" ` +
       'data-pin-context="algorithm">' +
-        `<circle class="hd-pin hd-data-wire" cx="${cx}" cy="${cy}" r="4.2"/>` +
+        `<circle class="hd-pin-hit" cx="${cx}" cy="${cy}" r="10"/>` +
+        `<circle class="hd-pin hd-data-wire" cx="${cx}" cy="${cy}" r="5.2"/>` +
         '</g>';
     const renderBadge = (cx, cy, kind) => {
       const label = directionLabel(kind);

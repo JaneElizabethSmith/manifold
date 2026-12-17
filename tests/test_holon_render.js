@@ -50,6 +50,17 @@ test('event pins and variable pins are drawn in different wire classes', () => {
   assert.strictEqual(count(r.out.split('>CHART<')[0], /class="hd-pin hd-data-wire"/g), 3);
 });
 
+test('holon pin circles are larger and algorithm pins have a generous hit target', () => {
+  const r = holon.renderHolon(basic, {});
+  assert.ok(/class="hd-pin hd-event-wire"[^>]*r="4\.2"/.test(r.out), 'block event pins are larger');
+  assert.ok(/class="hd-pin hd-data-wire"[^>]*r="4\.2"/.test(r.out), 'block data pins are larger');
+  const visible = count(r.out, /class="hd-pin hd-data-wire"[^>]*r="5\.2"/g);
+  const hits = count(r.out, /class="hd-pin-hit"[^>]*r="10"/g);
+  assert.ok(visible > 0 && hits === visible, 'each algorithm/VAR/port pin has a 10px hit circle');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'styles', 'main.css'), 'utf8');
+  assert.match(css, /svg \.hd-pin-hit\s*\{[^}]*fill:\s*transparent[^}]*pointer-events:\s*all/s);
+});
+
 test('a CONNECT from an event to variables is drawn as an association line with squares', () => {
   const r = holon.renderHolon(basic, {});
   // initialization_event -> position, speed (input side); configured_event -> run (output side)

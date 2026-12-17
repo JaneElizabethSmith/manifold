@@ -1376,6 +1376,11 @@ svg .hd-pin {
   fill: var(--bg);
   stroke-width: 1.6;
 }
+svg .hd-pin-hit {
+  fill: transparent;
+  stroke: none;
+  pointer-events: all;
+}
 svg .hd-border-pin {
   fill: var(--bg);
   stroke-width: 1.8;
