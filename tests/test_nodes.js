@@ -469,6 +469,24 @@ END_RUNG;
   assert.match(drag, /swapGroupWithElement\(ast, d\.sourceLine, targetLine\)/);
   assert.match(drag, /mode: asGroup \? 'group' : 'element'/);
   assert.match(drag, /flipSwappedElements\(records\)/, 'element swaps animate across the redraw');
+  assert.match(drag, /const pathMode = d\.mode === 'path';/);
+  assert.match(drag, /const dx = pathMode\s*\n?\s*\? 0/, 'path drags are locked to the vertical axis');
+  assert.match(drag, /pathMode\s*\n?\s*\? `translateY\(\$\{dy\}px\)`/, 'path drags move only in Y');
+  assert.match(
+    drag,
+    /translateY\(\$\{d\.sourceCenter\.y - d\.target\.y\}px\)/,
+    'the hovered sibling moves only vertically',
+  );
+  assert.match(
+    drag,
+    /translateY\(\$\{d\.target\.y - d\.sourceCenter\.y\}px\)/,
+    'the dropped path settles only vertically',
+  );
+  assert.match(
+    drag,
+    /if \(ev\.clientY >= r\.top && ev\.clientY <= r\.bottom\) return el;/,
+    'path targets are found by row, not horizontal pointer position',
+  );
   const css = require('fs').readFileSync(path.join(__dirname, '..', 'styles/main.css'), 'utf8');
   assert.match(css, /\.ld-element-flip\s*\{[^}]*transition:\s*transform/s);
   assert.match(css, /\[data-ld-kind="split"\] \.fbox[^{]*\{[^}]*pointer-events:\s*all/s);

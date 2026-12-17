@@ -623,12 +623,9 @@
         target: null,
         centers: new Map(peers.map((el) => [el, centerOf(el)])),
         sourceCenter: { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 },
-        minDx: viewRect.left - rect.left + 6,
-        maxDx: viewRect.right - rect.right - 6,
         minDy: viewRect.top - rect.top + 6,
         maxDy: viewRect.bottom - rect.bottom - 6,
       };
-      if (swapDrag.maxDx < swapDrag.minDx) swapDrag.minDx = swapDrag.maxDx = 0;
       if (swapDrag.maxDy < swapDrag.minDy) swapDrag.minDy = swapDrag.maxDy = 0;
       return true;
     }
@@ -691,13 +688,9 @@
     function pathTargetAt(ev) {
       for (const [el, center] of swapDrag.centers) {
         const r = center.rect;
-        if (
-          ev.clientX >= r.left &&
-          ev.clientX <= r.right &&
-          ev.clientY >= r.top &&
-          ev.clientY <= r.bottom
-        )
-          return el;
+        // Sibling paths are stacked vertically; only the row under the pointer matters.
+        // Ignoring X keeps narrower sibling paths reachable while the drag is axis-locked.
+        if (ev.clientY >= r.top && ev.clientY <= r.bottom) return el;
       }
       return null;
     }
@@ -725,32 +718,38 @@
     function onSwapMove(ev) {
       const d = swapDrag;
       if (!d) return;
-      const dx = Math.max(d.minDx, Math.min(d.maxDx, ev.clientX - d.startX));
+      const pathMode = d.mode === 'path';
+      const dx = pathMode
+        ? 0
+        : Math.max(d.minDx, Math.min(d.maxDx, ev.clientX - d.startX));
       const dy = Math.max(d.minDy, Math.min(d.maxDy, ev.clientY - d.startY));
       if (!d.active) {
-        if (Math.hypot(dx, dy) < DRAG_DISTANCE) return;
+        if (pathMode ? Math.abs(dy) < DRAG_DISTANCE : Math.hypot(dx, dy) < DRAG_DISTANCE)
+          return;
         d.active = true;
         ev.preventDefault();
-        d.sourceEl.classList.add(d.mode === 'path' ? 'ld-path-dragging' : 'ld-element-dragging');
+        d.sourceEl.classList.add(pathMode ? 'ld-path-dragging' : 'ld-element-dragging');
         if (d.mode === 'element') d.sourceEl.style.pointerEvents = 'none';
       }
       ev.preventDefault();
-      d.sourceEl.style.transform = `translate(${dx}px, ${dy}px)`;
-      const targetEl = d.mode === 'path' ? pathTargetAt(ev) : elementTargetAt(ev);
+      d.sourceEl.style.transform = pathMode
+        ? `translateY(${dy}px)`
+        : `translate(${dx}px, ${dy}px)`;
+      const targetEl = pathMode ? pathTargetAt(ev) : elementTargetAt(ev);
       if (targetEl !== d.targetEl) {
-        if (d.mode === 'path') clearPathSwap();
+        if (pathMode) clearPathSwap();
         else clearElementSwap();
         d.targetEl = targetEl;
         d.target = targetEl ? centerOf(targetEl) : null;
         if (targetEl) {
-          const shiftClass = d.mode === 'path' ? 'ld-path-shifting' : 'ld-element-shifting';
+          const shiftClass = pathMode ? 'ld-path-shifting' : 'ld-element-shifting';
           targetEl.classList.add(
-            d.mode === 'path' ? 'ld-path-target' : 'ld-element-target',
+            pathMode ? 'ld-path-target' : 'ld-element-target',
             shiftClass,
           );
-          targetEl.style.transform = `translate(${d.sourceCenter.x - d.target.x}px, ${
-            d.sourceCenter.y - d.target.y
-          }px)`;
+          targetEl.style.transform = pathMode
+            ? `translateY(${d.sourceCenter.y - d.target.y}px)`
+            : `translate(${d.sourceCenter.x - d.target.x}px, ${d.sourceCenter.y - d.target.y}px)`;
         }
       }
     }
@@ -847,9 +846,7 @@
         // the last few pixels before the source order is swapped.
         d.sourceEl.classList.remove('ld-path-dragging');
         d.sourceEl.classList.add('ld-path-settling');
-        d.sourceEl.style.transform = `translate(${d.target.x - d.sourceCenter.x}px, ${
-          d.target.y - d.sourceCenter.y
-        }px)`;
+        d.sourceEl.style.transform = `translateY(${d.target.y - d.sourceCenter.y}px)`;
         setTimeout(() => {
           if (!targetLine || !finishCommit(targetLine)) resetSwap(d);
         }, 110);
