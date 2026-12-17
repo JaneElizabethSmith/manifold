@@ -184,6 +184,7 @@ js/                         the editor's code
 styles/                     the style sheets
 specification/              the language definition and design documents
 examples/                   sample programs you can drag into the editor
+examples/helpers/           supporting POU/type declarations used by the examples
 tests/                      automated tests
 assets/                     the images used in this README
 ROADMAP.md                  where the project is going

@@ -50,6 +50,8 @@ A textarea cannot colour its own text, so `js/editor/highlight.js` paints a read
 | `hd-event-blocks.js`           | predefined IEC 61499 event-function-block interfaces used by the holon palette, renderer and validator; interface metadata only, no runtime execution |
 | `render/ecc.js`               | the ECC of a BASIC block as a state chart: states in a row, straight arrows, arcs above and below in lanes |
 | `hd-index.js`                 | block name -> parsed block for the `.hd` files of the folder; keeps the last good block of a file that stops parsing |
+| `type-index.js`               | project declaration index: custom types and interface-only `FUNCTION_BLOCK`s from `.decl` files plus wrapped `FUNCTION_BLOCK`/`FUNCTION` POU source files, resolved by name across the project |
+| `st-index.js`                 | `.st` `PROGRAM` interfaces used as algorithm types in `.hd` BASIC blocks |
 | `render/hd-layout.js`         | the layout document of a `.hd` file (instance positions, outline size and wire bendpoints), kept in a companion `.json`; tolerant parsing |
 | `editor/commands/hd.js`       | holon toolbar and mouse: drag instances and wire segments, insert route jogs, resize/reset the outline, add interface elements and event FB instances, connect pins, delete and rename |
 | `editor/hd-edit.js`           | pure AST edits of a holon block: add, connect, delete and rename with cleanup of every reference |
@@ -269,8 +271,9 @@ END_RUNG;
 The **Show wrapper** button beside **Format** at the bottom-right of the text pane toggles the view
 between that bare editor text and the full wrapped text. The preference is remembered in
 `localStorage`; toggling is a view change only, and the file on disk always stays in the full wrapped
-form. Each tab remembers `pouKind`, `pouName`, `content` and the saved values, so editing the wrapper
-keyword or name while it is shown also updates what is saved.
+form. Each tab remembers `pouKind`, `pouName`, `pouReturnType`, `content` and the saved values, so
+editing the wrapper keyword, name or function return type while it is shown also updates what is
+saved. A function wrapper carries its return type on the header: `FUNCTION scale_value : real`.
 
 File names use lowercase-kebab-case and POU identifiers use lowercase_snake_case; `defaultName`
 converts the file-name form to the identifier form. `unwrap` splits the file into `{ kind, name, body,
@@ -286,10 +289,54 @@ nothing is lost. Comments outside the wrapper end up at the start or end of the 
 `IL.parse` accepts the POU wrappers natively as a `Program` node with `kind` and `name`, and
 `IL.print` preserves them, so formatting and graphical edits also work while the wrapper is visible.
 A bare top-level `FUNCTION_BLOCK` declaration (used in `.decl` files and interface sections) remains
-a `FunctionBlockDecl` when its body contains only `VAR` blocks. In the workspace indexes, only files
-whose wrapper is `PROGRAM` count as runnable programs; `FUNCTION_BLOCK` and `FUNCTION` files are
-reusable definitions rather than project program instances. The example files in `examples/` are
-stored in the wrapped form, and tests read them through `tests/example_files.js`, which unwraps them.
+a `FunctionBlockDecl` when its body contains only `VAR` blocks.
+
+## Project layout and automatic lookup
+
+Definitions are project objects, not inline pieces of another POU:
+
+- One POU per wrapped source file. A `FUNCTION_BLOCK` or `FUNCTION` file carries its interface
+  (`VAR_INPUT`, `VAR_OUTPUT`, local `VAR`, ...) and its body together.
+- Custom `TYPE` declarations, global variables and interface-only `FUNCTION_BLOCK` declarations live
+  in `.decl` files.
+- Wrapped source files may not contain inline `TYPE` or `FUNCTION_BLOCK` definitions. The parser stays
+  lenient (and existing low-level parser tests can still parse declarations), while
+  `programFile.validateSource` marks inline declarations in the editor status line and the compiler
+  rejects them. `tests/test_program_file.js` checks every bundled example against this rule.
+- No POU is assumed to be a `PROGRAM`: wrappers choose `PROGRAM`, `FUNCTION_BLOCK` or `FUNCTION`.
+  Only `PROGRAM` files are runnable program instances in a project/ST index; the other kinds are
+  reusable units.
+
+`js/type-index.js` implements automatic project lookup. The workspace scans `.decl` files and all
+wrapped source files; `FUNCTION_BLOCK`/`FUNCTION` files are indexed under their wrapper name, with
+their `VAR_INPUT`/`VAR_OUTPUT`/`VAR_IN_OUT` sections forming the interface used by editors and
+renderers. `FunctionDecl` entries also keep the function's `returnType` and inspectable `body` for
+lowering. `.decl` files contribute custom types and interface-only blocks. `resolve(name)` is
+case-insensitive and deterministic (first path in sorted order wins); duplicate declaration names are
+reported by `duplicates()` and noted by the workspace. The workspace supplies `ed.resolveType` and
+`ed.projectTypes`; the FBD/ladder editors, the variable table and `renderProgram` use these callbacks
+to find custom block interfaces, functions and custom types declared in other files.
+`ed.validateSource` tells the editor status line about inline declarations and function declaration
+rules in the active source file.
+
+Functions are resolved and called directly by name (no call-instance declaration). Their single
+result is exposed as the fixed `out` pin; diagram calls write `out => target` and ST/SFC text call
+`function(...)` as an expression. The lowerer accepts `{ resolveType }`, lowers calls as expressions
+such as `target <| scale_value(x := a, gain := 2.0)`, and lowers each `FUNCTION` source file to its
+own standalone unit with the same `inputs`/`states`/`outputs`/`operations` shape (program units do
+not embed function definitions; `lowerFunction` is also exported and `lowerProgram` dispatches a
+FUNCTION wrapper to it). Function-local `VAR`s stay in the function unit's `states` section and are
+call-scoped scratch variables discarded when the call returns; function callers get no generated
+state from the function. Function bodies are checked to contain no stateful blocks, function-block
+instances or recursive calls; the runtime/project loader resolves calls by function name.
+
+The example files in `examples/` are stored in the wrapped form, and tests read them through
+`tests/example_files.js`, which unwraps them. Supporting declarations shared by examples live in
+`examples/helpers/`: `delay-real.fbd` (a `FUNCTION_BLOCK`), `pid-user.decl`,
+`pid-controller-user.decl` and `user-types.decl`. Keeping them in that folder keeps the top-level
+examples list focused on the standalone example programs. The helper declarations use unique names
+(for example `machine_state_t` and `plant_sensor_t` in `user-types.decl`) so each declaration file
+stays self-contained and automatic project lookup has no duplicate names.
 
 ## Block labels are handles
 

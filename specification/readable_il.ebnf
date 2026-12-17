@@ -19,24 +19,40 @@
    or a FUNCTION; the editor can reveal it with the Show wrapper view toggle, and the file
    on disk always keeps it:
 
-     pou_header   = ( "PROGRAM" | "FUNCTION_BLOCK" | "FUNCTION" ) , identifier ;
+     pou_header   = "PROGRAM" , identifier
+                  | "FUNCTION_BLOCK" , identifier
+                  | "FUNCTION" , identifier , [ ":" , type_ref ] ;
      pou_end      = ( "END_PROGRAM" | "END_FUNCTION_BLOCK" | "END_FUNCTION" ) , ";" ;
      stored_file  = pou_header , file_text , pou_end ;
 
    where file_text is one of ld_file, fbd_file, sfc_file, st_file or the text of an .il file,
    indented by one level. The wrapper keywords belong to this storage convention only; a bare
-   top-level FUNCTION_BLOCK declaration with only VAR blocks is still an fb_decl. *)
+   top-level FUNCTION_BLOCK declaration with only VAR blocks is still an fb_decl.
+
+   Functions are stateless: the function name is the writable result variable inside the body;
+   functions may use VAR_INPUT, temporary VAR and local VAR_CONST, call other functions and access
+   project globals, but cannot declare VAR_OUTPUT/VAR_IN_OUT/RETAIN/PERSISTENT or use stateful blocks
+   and function-block instances. Function calls use the function name directly (no call-instance
+   declaration): diagram call `function(input := value, ..., out => target)`, ST expression
+   `function(...)`.
+
+   Project layout: each POU is its own wrapped source file; custom TYPE declarations and
+   interface-only FUNCTION_BLOCK declarations live in .decl files. Wrapped source files do not
+   contain inline type_decl or fb_decl definitions; validation rejects them, while the parser
+   stays lenient for .decl files and low-level tests. Reusable FUNCTION_BLOCK/FUNCTION files and
+   .decl declarations are found by automatic project lookup by name. *)
 
 (* ---------- Files (one top-level rule per file extension) ---------- *)
 (* project.iec has its own grammar: project_iec.ebnf *)
 
 declaration  = var_block | type_decl | fb_decl ;
-decl_file    = { declaration } ;                                      (* .decl *)
+pou_declaration = var_block ;                                         (* only VAR sections inside a POU source file *)
+decl_file    = { declaration } ;                                      (* .decl: types, interfaces, globals *)
 hd_file      = basic_block | composite_block | service_block ;         (* .hd: one holon block, no POU wrapper *)
-ld_file      = { declaration } , rung , { rung } ;                    (* .ld   *)
-fbd_file     = { declaration } , diagram , { diagram } ;              (* .fbd  *)
-sfc_file     = { declaration } , chart , { chart } ;                  (* .sfc: one or more charts *)
-st_file      = { declaration | loop } ;                               (* .st: named ST regions *)
+ld_file      = { pou_declaration } , rung , { rung } ;                (* .ld   *)
+fbd_file     = { pou_declaration } , diagram , { diagram } ;          (* .fbd  *)
+sfc_file     = { pou_declaration } , chart , { chart } ;              (* .sfc: one or more charts *)
+st_file      = { pou_declaration | loop } ;                           (* .st: named ST regions *)
 loop         = "LOOP" , identifier , ? Structured Text source text ? ,
                "END_LOOP" , ";" ;
 

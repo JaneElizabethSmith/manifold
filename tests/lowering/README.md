@@ -62,6 +62,13 @@ For each one:
     pin on the left (for example `t_on.PT <| T#2s`).
   Bare `|>` is source sugar and is never emitted.
 - `NMI`...`NMO` fold into one expression; there are no accumulator temporaries.
+- Every FUNCTION source file lowers to its own standalone unit with the same
+  four sections; a PROGRAM unit does not embed function definitions. Calls are
+  expressions `name(input := value, ...)` and FBD/LD `out => target` calls
+  lower to `target <| name(...)`; the runtime/project loader resolves calls by
+  function name. Inside a function unit, `states` are call-local scratch
+  variables (not retained between scans); functions remain stateless and may
+  only call other functions.
 - FBD has no implicit rung wire. Each wired input pin is explicit, literals use
   `block.pin <| literal`, wires use `value |> block.pin`, and outputs use
   `target <| block.pin`. Calls follow connection order; blocks that do not

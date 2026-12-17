@@ -49,6 +49,62 @@ derived from the file name by converting hyphens to underscores. This applies to
 runnable program instances in a project; `FUNCTION_BLOCK` and `FUNCTION` files describe reusable
 units.
 
+### Project layout and automatic lookup
+
+Definitions are never embedded inline inside another POU:
+
+- Each `FUNCTION_BLOCK` or `FUNCTION` lives in its own wrapped source file and contains its
+  interface sections and body together.
+- Custom types (`TYPE ... END_TYPE;`) and interface-only `FUNCTION_BLOCK` declarations live in
+  `.decl` files.
+- A wrapped source file containing an inline `TYPE` or `FUNCTION_BLOCK` declaration is rejected by
+  validation and the compiler; the editor reports it in the status line.
+- The project automatically looks up reusable declarations by name across all `.decl` files and
+  wrapped `FUNCTION_BLOCK`/`FUNCTION` source files. `resolveType`/`projectTypes` supply custom
+  interfaces and data types to the editors and renderers; duplicate names are reported and resolved
+  deterministically by path order.
+
+## Functions
+
+A function is a stateless POU with a return type. It lives in its own wrapped source file; the
+wrapper header declares the result type:
+
+```il
+FUNCTION scale_value : real
+	VAR_INPUT
+		x : real;
+		gain : real;
+	END_VAR;
+	LOOP main
+		scale_value := x * gain;
+	END_LOOP;
+END_FUNCTION;
+```
+
+- Inside the body, the function name is the writable result variable (IEC-style).
+- The body may be written in LD, FBD, SFC or ST, chosen by the file extension.
+- A function may declare `VAR_INPUT`, temporary `VAR` locals and local `VAR_CONST`; it cannot
+  declare `VAR_OUTPUT`, `VAR_IN_OUT`, `RETAIN`/`PERSISTENT` storage, or inline declarations.
+- Functions are stateless: no persistent local state, and no timers, counters, triggers, bistables,
+  function-block instances or stateful custom blocks in the body. They may call other functions and
+  read/write project globals directly, as common PLC editors allow.
+- Functions are called directly by name in every language; no call-instance variable is declared:
+  ```il
+  // FBD / LD diagram call: result goes to the out pin target
+  scale_value(x := a, gain := 2.0, out => scaled);
+
+  // ST expression call
+  scaled := scale_value(x := a, gain := 2.0);
+  ```
+  Multiple calls to the same function in one diagram are allowed; the editor and layout use internal
+  call keys, not source-level instance declarations.
+- Each `FUNCTION` source file lowers to its own standalone unit using the same `inputs`, `states`,
+  `outputs`, `operations` shape; a program unit does not embed function definitions. Calls lower as
+  expressions such as `scaled <| scale_value(x := a, gain := 2.0)` and are resolved by name by the
+  runtime/project loader. Inside a function unit, local `VAR`s appear in its `states` as call-local
+  scratch variables; the runtime creates them for the call and discards them on return, so they are
+  never retained between scans.
+
 ## Comments
 
 Line comments use `//` and extend to the end of the line. Block comments use `(* ... *)` and may span multiple lines, but they cannot be nested: a second `(*` before the matching `*)` is a parsing error. Both forms are preserved in the AST. The printer keeps line comments in their existing leading/trailing positions and moves block comments onto their own lines. A block comment written between tokens in an instruction is moved immediately before that instruction; a block comment before an `END_` keyword remains immediately before the closing keyword. Comments inside a named ST `LOOP` body remain part of its verbatim source text.

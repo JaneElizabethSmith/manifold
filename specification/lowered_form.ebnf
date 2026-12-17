@@ -9,7 +9,7 @@ lowered      = "{" , NL ,
                [ "inputs"  , ":" , decl_list , "," , NL ] ,
                [ "states"  , ":" , decl_list , "," , NL ] ,
                [ "outputs" , ":" , decl_list , "," , NL ] ,
-               "operations" , ":" , "[" , NL , { operation , NL } , "]" , [ "," ] , NL ,
+               "operations" , ":" , "[" , NL , { operation , NL } , "]" , NL ,
                "}" ;
 
 decl_list    = "[" , [ decl_entry , { "," , decl_entry } ] , "]" ;
@@ -62,7 +62,9 @@ add_expr     = mul_expr , { ( "+" | "-" ) , mul_expr } ;
 mul_expr     = pow_expr , { ( "*" | "/" | "mod" ) , pow_expr } ;
 pow_expr     = unary , [ "**" , pow_expr ] ;                          (* right-associative; x ** 0.5 is the square root *)
 unary        = [ "!" | "-" ] , primary ;
-primary      = literal | edge | qualified_name | "(" , cond_list , ")" ;
+primary      = literal | edge | qualified_name | call_expr | "(" , cond_list , ")" ;
+call_expr    = identifier , "(" , [ named_arg , { "," , named_arg } ] , ")" ;
+named_arg    = identifier , ":=" , expr ;
 edge         = ( qualified_name | "(" , cond_list , ")" ) ,
                ( "^" | "~" ) , qualified_name ;                        (* x^prev rising, x~prev falling; x may be an expression *)
 
@@ -114,6 +116,18 @@ pin_ref      = qualified_name , "." , identifier ;                    (* instanc
    Everything up to the first stateful instruction becomes the feed;
    everything after the split reads the block's output. Contacts and
    edges only read, so they may be repeated.
+
+   Functions: every FUNCTION source file lowers to its own standalone unit
+   using this same four-section shape (there is no functions field inside a
+   program unit). Its outputs list declares the single result variable named
+   after the function with its return type. A call is an expression
+   `name(input := expr, ...)`; an FBD/LD `function(..., out => target)` call
+   lowers to `target <| function(...)`. The runtime/project loader resolves
+   calls by function name from the separately lowered function units. Inside
+   a function unit, states are call-local scratch variables: the runtime
+   provides them while the call executes and discards them on return, so they
+   are never retained between scans. Functions may read/write globals, but
+   have no stateful blocks, function-block instances or recursive calls.
 
    Evaluation: left to right, no short-circuit except where a rung would
    skip an element; a skipped timer counts as receiving false and resets.
