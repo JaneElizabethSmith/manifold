@@ -4473,13 +4473,15 @@ header #mode:focus-visible {
 }
 .ft-composer .ft-field input[type='text'],
 .ft-composer .ft-field select,
-.ft-card .ft-field input[type='text'] {
+.ft-card .ft-field input[type='text'],
+.ft-card .ft-field select {
   width: 100%;
   padding: 9px 12px;
   font-size: 13.5px;
   background: var(--bg);
 }
-.ft-composer .ft-field select {
+.ft-composer .ft-field select,
+.ft-card .ft-field select {
   appearance: none;
   -webkit-appearance: none;
   padding-right: 30px;
@@ -4545,6 +4547,13 @@ header #mode:focus-visible {
 .ft-pop.ft-card {
   gap: 10px;
   padding: 14px;
+}
+.ft-pop.ft-context.ft-add-pop {
+  width: 320px;
+  max-width: 90%;
+  gap: 12px;
+  padding: 12px;
+  overflow: visible;
 }
 .ft-card .ft-group {
   margin: 0;

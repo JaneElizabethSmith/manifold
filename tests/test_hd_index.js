@@ -51,6 +51,29 @@ test('Add action asks only for the algorithm; output event chips apply on click 
   assert.match(hd, /hdEdit\.eccAction\(block, line, els\.eccAlgorithm\.value, ''\)/, 'Add action creates no events');
 });
 
+test('context Add transition and Add action open the styled composer card', () => {
+  const toolbar = fs.readFileSync(path.join(__dirname, '..', 'js', 'editor', 'floating-toolbar.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'styles', 'main.css'), 'utf8');
+  assert.match(toolbar, /function openAddCard\(/);
+  assert.match(toolbar, /openAddCard\(item, x, y, addShared\.shared\)/);
+  assert.match(toolbar, /ft-context', 'ft-card', 'ft-add-pop'/, 'the popup uses the composer card classes');
+  assert.match(css, /\.ft-pop\.ft-context\.ft-add-pop\s*\{/, 'the add popup has its own card styling');
+  const addPopCss = css.match(/\.ft-pop\.ft-context\.ft-add-pop\s*\{([^}]*)\}/);
+  assert.ok(addPopCss && !/linear-gradient|color-mix|box-shadow/.test(addPopCss[1]), 'the popup keeps the plain panel shading');
+  assert.match(css, /\.ft-card \.ft-field select/, 'card fields style the target-state select');
+});
+
+test('the context menu orders Add commands before Rename and Delete', () => {
+  const toolbar = fs.readFileSync(path.join(__dirname, '..', 'js', 'editor', 'floating-toolbar.js'), 'utf8');
+  const start = toolbar.indexOf('function openContext(');
+  const end = toolbar.indexOf('\n    function openOutline(', start);
+  const ctx = toolbar.slice(start, end);
+  const addItemsAt = ctx.indexOf('addItems()');
+  const renameAt = ctx.indexOf('const field = renameIds();');
+  const deleteAt = ctx.indexOf("if ($('del') && !$('del').disabled) chip('Delete'");
+  assert.ok(addItemsAt > 0 && renameAt > addItemsAt && deleteAt > renameAt, 'Add transition/Action precede Rename and Delete');
+});
+
 test('ECC steps use Rename while action names use the algorithm choice menu', () => {
   const toolbar = fs.readFileSync(path.join(__dirname, '..', 'js', 'editor', 'floating-toolbar.js'), 'utf8');
   const hd = fs.readFileSync(path.join(__dirname, '..', 'js', 'editor', 'commands', 'hd.js'), 'utf8');

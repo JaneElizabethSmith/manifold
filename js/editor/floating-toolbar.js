@@ -1886,6 +1886,61 @@
       pop.style.right = 'auto';
     }
 
+    /** A polished composer card for a context-menu Add command with fields (ECC/SFC transition/action). */
+    function openAddCard(item, x, y, shared) {
+      showPop('context');
+      pop.classList.add('ft-context', 'ft-card', 'ft-add-pop');
+      pop.innerHTML = '';
+      const top = make('div', 'ft-composer-head');
+      const badge = make('span', 'ft-composer-badge');
+      if (item.icon && item.icon.file) {
+        const img = make('img', 'ft-ico');
+        img.src = item.icon.file;
+        img.alt = '';
+        img.draggable = false;
+        badge.appendChild(img);
+      } else if (item.icon && item.icon.svg) badge.innerHTML = item.icon.svg;
+      else badge.textContent = '+';
+      top.appendChild(badge);
+      const heading = make('div', 'ft-composer-heading');
+      heading.appendChild(make('div', 'ft-composer-kicker', `Add \u00B7 ${item.group || 'element'}`));
+      heading.appendChild(make('div', 'ft-composer-title', item.label));
+      top.appendChild(heading);
+      const close = make('button', 'ft-composer-x');
+      close.type = 'button';
+      close.title = 'Close (Esc)';
+      close.setAttribute('aria-label', 'Close');
+      close.innerHTML = '<svg viewBox="0 0 14 14" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12"/></svg>';
+      close.addEventListener('click', closePop);
+      top.appendChild(close);
+      pop.appendChild(top);
+
+      const fields = fieldsFor(item, confirm);
+      const body = make('div', 'ft-composer-body');
+      fields.nodes.forEach((node) => body.appendChild(node));
+      pop.appendChild(body);
+      const actions = make('div', 'ft-composer-actions');
+      const hint = make('span', 'ft-composer-keys');
+      hint.innerHTML = '<kbd>\u21B5</kbd> add <kbd>Esc</kbd> cancel';
+      actions.appendChild(hint);
+      const cancel = make('button', 'ft-composer-cancel', 'Cancel');
+      cancel.type = 'button';
+      cancel.addEventListener('click', closePop);
+      const add = make('button', 'ft-composer-add', 'Add');
+      add.type = 'button';
+      add.addEventListener('click', confirm);
+      actions.appendChild(cancel);
+      actions.appendChild(add);
+      pop.appendChild(actions);
+      function confirm() {
+        if (run(item, fields.values(), sharedValuesOf(shared))) closePop();
+      }
+      const first = pop.querySelector('input[type="text"], select');
+      if (first) first.focus();
+      placeAt(x, y);
+      return true;
+    }
+
     /** Put a popover directly above one of the view-option buttons, inside the graphical pane. */
     function placeAbove(button) {
       const spot = popoverAbove(
@@ -2334,13 +2389,6 @@
         placeAt(x, y);
         return;
       }
-      const field = renameIds();
-      if (on(field.button) && $(field.input).value)
-        chip('Rename', () => {
-          closePop();
-          openRenamePrompt(x, y);
-        });
-      if ($('del') && !$('del').disabled) chip('Delete', () => (closePop(), $('del').click()));
       if (mode() === 'proj' && ed.proj && ed.proj.selection) {
         const sel = ed.proj.selection();
         if (sel && sel[0] === 'task')
@@ -2351,28 +2399,15 @@
             }, 'Add the ' + param + ' task parameter'),
           );
       }
-      if (mode() === 'ld') {
-        // A branch selected by its dot can be closed with a JOIN right here.
-        const ast = ed.tryParse();
-        const hit = ast && ed.sel.from ? IEC.astQuery.findBranch(ast, ed.sel.from, ed.sel.to) : null;
-        if (hit && $('ldJoinBranch'))
-          ['OR', 'ADD', 'SUB', 'MUL', 'DIV'].forEach((op) =>
-            chip(
-              'Set JOIN ' + op,
-              () => {
-                closePop();
-                setControl('ldJoinOp', op);
-                $('ldJoinBranch').click();
-              },
-              'Insert a JOIN ' + op + ' after the selected branch',
-            ),
-          );
-      }
       const addShared = sharedInputs();
       addItems()
         .filter((item) => (mode() === 'proj' ? item.click === '#projAdd' : !!item.needs) && enabled(item.click))
         .forEach((item) =>
           chip(`Add ${item.label.toLowerCase()}`, () => {
+            if ((mode() === 'hd' || mode() === 'sfc') && item.inputs && item.inputs.length) {
+              openAddCard(item, x, y, addShared.shared);
+              return;
+            }
             showPop('context');
             pop.classList.add('ft-context');
             pop.innerHTML = '';
@@ -2381,6 +2416,13 @@
             placeAt(x, y);
           }),
         );
+      const field = renameIds();
+      if (on(field.button) && $(field.input).value)
+        chip('Rename', () => {
+          closePop();
+          openRenamePrompt(x, y);
+        });
+      if ($('del') && !$('del').disabled) chip('Delete', () => (closePop(), $('del').click()));
       contextItems()
         .slice(1)
         .filter((item) => enabled(item.click))
