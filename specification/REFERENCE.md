@@ -4,7 +4,8 @@ LD, FBD, SFC and ST. Each entry shows the readable IL and the lowered form it be
 
 ## Program files
 
-Every source file is one program. The editor shows it without the enclosing program, which is implicit:
+Every wrapped source file describes one POU. By default the editor shows it without its outer
+wrapper, which is implicit:
 
 ```il
 VAR
@@ -18,8 +19,9 @@ RUNG motor_indication
 END_RUNG;
 ```
 
-The file on disk, which is what another editor such as Notepad shows, still follows the convention of
-a `PROGRAM ... END_PROGRAM;` block around the same text, indented one level:
+The file on disk, which is what another editor such as Notepad shows, keeps a POU wrapper around the
+same text, indented one level. The wrapper can be `PROGRAM ... END_PROGRAM;`,
+`FUNCTION_BLOCK ... END_FUNCTION_BLOCK;` or `FUNCTION ... END_FUNCTION;`:
 
 ```il
 PROGRAM simple_program
@@ -35,11 +37,17 @@ PROGRAM simple_program
 END_PROGRAM;
 ```
 
-The editor removes the wrapper when it opens a file and adds it again when it saves. File names use
-lowercase-kebab-case (for example, `set-idle-program.st`); the `PROGRAM` identifier uses
+The editor hides the wrapper by default and can show it with the **Show wrapper** toggle beside the
+Format button at the bottom-right of the text pane. That toggle only changes the view; the stored
+file always keeps the full wrapper. Formatting and graphical edits preserve the wrapper while it is
+visible; `IL.parse` accepts the wrapper natively and `IL.print` writes it back.
+
+File names use lowercase-kebab-case (for example, `set-idle-program.st`); POU identifiers use
 lowercase_snake_case (for example, `set_idle_program`). When a file has no wrapper name, its name is
 derived from the file name by converting hyphens to underscores. This applies to `.il`, `.ld`, `.fbd`,
-`.sfc` and `.st` files. `PROGRAM` is not a keyword of the text the editor edits.
+`.sfc` and `.st` files; `.hd`, `.decl` and `.iec` files are not wrapped. Only `PROGRAM` files are
+runnable program instances in a project; `FUNCTION_BLOCK` and `FUNCTION` files describe reusable
+units.
 
 ## Comments
 
@@ -399,7 +407,7 @@ END_CHART;
 
 ## Holon blocks (IEC 61499, .hd)
 
-A `.hd` file holds one block and is not wrapped in `PROGRAM`. There are three kinds: `BASIC` (events, data, an
+A `.hd` file holds one block and is not wrapped in a POU wrapper. There are three kinds: `BASIC` (events, data, an
 execution control chart and its algorithms), `COMPOSITE` (instances of other blocks wired together) and `SERVICE`
 (the interface of a block whose behavior is built into the runtime). The example files are
 `examples/holon-basic.hd`, `holon-composite.hd` and `holon-service.hd`.
@@ -449,7 +457,7 @@ An ECC action runs an algorithm, emits output events after it, or both (`ACTION 
 
 ## Structured Text (ST)
 
-A `.st` file can contain variable declarations followed by one or more named `LOOP` blocks. The wrapper names each independently executable ST region; statements inside it remain standard Structured Text and are retained as source text.
+A `.st` file can contain variable declarations followed by one or more named `LOOP` blocks. The outer wrapper names each independently executable ST region; statements inside it remain standard Structured Text and are retained as source text.
 
 ```il
 LOOP set_true

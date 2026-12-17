@@ -13,21 +13,26 @@
 
 
 (* ---------- Program files ----------
-   The editor shows a file without the enclosing program (it is implicit), and the rules
-   below describe that text. On disk the same text is stored inside a program wrapper, the
-   way other editors show it; the editor removes it on opening and restores it on saving:
+   The editor shows a file without its enclosing POU wrapper by default (it is implicit),
+   and the rules below describe that text. On disk the same text is stored inside a POU
+   wrapper, the way other editors show it. The wrapper can name a PROGRAM, a FUNCTION_BLOCK
+   or a FUNCTION; the editor can reveal it with the Show wrapper view toggle, and the file
+   on disk always keeps it:
 
-     stored_file = "PROGRAM" , identifier , file_text , "END_PROGRAM" , ";" ;
+     pou_header   = ( "PROGRAM" | "FUNCTION_BLOCK" | "FUNCTION" ) , identifier ;
+     pou_end      = ( "END_PROGRAM" | "END_FUNCTION_BLOCK" | "END_FUNCTION" ) , ";" ;
+     stored_file  = pou_header , file_text , pou_end ;
 
    where file_text is one of ld_file, fbd_file, sfc_file, st_file or the text of an .il file,
-   indented by one level. PROGRAM and END_PROGRAM belong to this storage convention only. *)
+   indented by one level. The wrapper keywords belong to this storage convention only; a bare
+   top-level FUNCTION_BLOCK declaration with only VAR blocks is still an fb_decl. *)
 
 (* ---------- Files (one top-level rule per file extension) ---------- *)
 (* project.iec has its own grammar: project_iec.ebnf *)
 
 declaration  = var_block | type_decl | fb_decl ;
 decl_file    = { declaration } ;                                      (* .decl *)
-hd_file      = basic_block | composite_block | service_block ;         (* .hd: one holon block, no PROGRAM wrapper *)
+hd_file      = basic_block | composite_block | service_block ;         (* .hd: one holon block, no POU wrapper *)
 ld_file      = { declaration } , rung , { rung } ;                    (* .ld   *)
 fbd_file     = { declaration } , diagram , { diagram } ;              (* .fbd  *)
 sfc_file     = { declaration } , chart , { chart } ;                  (* .sfc: one or more charts *)
@@ -37,7 +42,7 @@ loop         = "LOOP" , identifier , ? Structured Text source text ? ,
 
 
 (* ---------- Holon blocks (IEC 61499) ----------
-   A .hd file holds one block. There is no PROGRAM wrapper: the block already has a name.
+   A .hd file holds one block. There is no POU wrapper: the block already has a name.
    Event types pair the standard's event pins; only pins of the same type can be connected:
      manage  = INIT / INITO      call  = REQ / CNF      respond = IND / RSP
    (As in IEC 61499, IND is an output and RSP an input of a service block.) *)

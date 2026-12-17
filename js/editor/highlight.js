@@ -42,6 +42,7 @@
     'RETAIN', 'PERSISTENT', 'END_VAR', 'AT',
     'TYPE', 'END_TYPE', 'STRUCT', 'END_STRUCT',
     'FUNCTION_BLOCK', 'END_FUNCTION_BLOCK',
+    'FUNCTION', 'END_FUNCTION',
     'PROGRAM', 'END_PROGRAM',
     // rungs, diagrams, charts, loops and holon blocks
     'RUNG', 'END_RUNG', 'DIAGRAM', 'END_DIAGRAM', 'LOOP', 'END_LOOP',

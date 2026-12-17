@@ -8,7 +8,8 @@
  *   - a floating tool strip (select, connect, branch, split, nest, fork, sync, add, more)
  *   - the "add element" palette and the "more" menu, both built from item lists below
  *   - a horizontal context menu on right-click
- *   - double-click renaming, Ctrl+Y / Delete shortcuts, and the format icon of the text pane
+ *   - double-click renaming, Ctrl+Y / Delete shortcuts, and the format and POU-wrapper
+ *     view icons of the text pane
  *   - view option icons (line jumps, hide actions, return arrows, layout lock, auto-arrange)
  *   - the dashed "add a type" dock of a Declaration File and the empty project-file chooser
  */
@@ -27,6 +28,7 @@
     sync: '<path d="M10 17v-4.5M4 12.5h12M4 9h12M6 9V3M14 9V3"/>',
     more: '<circle cx="4.5" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="10" cy="10" r="1.2" fill="currentColor" stroke="none"/><circle cx="15.5" cy="10" r="1.2" fill="currentColor" stroke="none"/>',
     format: '<path d="M3 5h14M3 8.5h9M3 12h14M3 15.5h9"/>',
+    wrapper: '<path d="M7 4H4.5v12H7M13 4h2.5v12H13M8 10h4"/>',
     nodes: '<circle cx="5" cy="10" r="1.8"/><circle cx="15" cy="10" r="1.8"/><path d="M2.5 10h.7M6.8 10h6.4M16.8 10h.7"/>',
     adapters: '<rect x="3" y="5" width="4" height="10" rx="1.5"/><rect x="13" y="5" width="4" height="10" rx="1.5"/><path d="M7 8.5h6M7 11.5h6"/>',
     bundle: '<path d="M3 5h4a2 2 0 0 1 2 2v1a2 2 0 0 0 2 2h6M3 15h4a2 2 0 0 0 2-2v-1a2 2 0 0 1 2-2"/>',
@@ -1368,7 +1370,23 @@
           strip.appendChild(b);
         });
         if (!tools.length && !pop.hidden) closePop();
-        fmtFab.hidden = m === 'text';
+        const canWrap =
+          !!(ed.workspace && typeof ed.workspace.canTogglePouWrapper === 'function' &&
+            ed.workspace.canTogglePouWrapper());
+        const wrapperShown =
+          !!(canWrap && ed.workspace && typeof ed.workspace.isPouWrapperShown === 'function' &&
+            ed.workspace.isPouWrapperShown());
+        // Plain text files have no format command, but an .il source file is still a
+        // wrapped IL file; keep both text-editor actions beside each other there.
+        fmtFab.hidden = m === 'text' && !canWrap;
+        wrapFab.hidden = !canWrap;
+        wrapFab.classList.toggle('ft-on', wrapperShown);
+        wrapFab.setAttribute('aria-pressed', String(wrapperShown));
+        const wrapperTitle = wrapperShown
+          ? 'Hide wrapper (show declarations and diagrams only)'
+          : 'Show wrapper (PROGRAM, FUNCTION_BLOCK or FUNCTION)';
+        wrapFab.title = wrapperTitle;
+        wrapFab.setAttribute('aria-label', wrapperShown ? 'Hide wrapper' : 'Show wrapper');
         refreshViewOptions();
         refreshOverlays();
       } catch (e) {
@@ -1485,6 +1503,20 @@
       optionButtons.arrange.classList.toggle('ft-off', $('fbdAutoArrange').disabled);
       optionButtons.adapters.classList.toggle('ft-on', $('hdAdapterExpandAll').getAttribute('aria-pressed') === 'true');
     }
+
+    const wrapFab = make('button', 'ft-tool ft-wrap');
+    wrapFab.type = 'button';
+    wrapFab.title = 'Show wrapper (PROGRAM, FUNCTION_BLOCK or FUNCTION)';
+    wrapFab.setAttribute('aria-label', 'Show wrapper');
+    wrapFab.setAttribute('aria-pressed', 'false');
+    wrapFab.innerHTML = icon('wrapper');
+    wrapFab.addEventListener('click', () => {
+      if (!ed.workspace || typeof ed.workspace.togglePouWrapper !== 'function') return;
+      const shown = ed.workspace.togglePouWrapper();
+      refresh();
+      if (ed.info) ed.info(shown ? 'Showing the POU wrapper' : 'Hiding the POU wrapper');
+    });
+    $('ed').appendChild(wrapFab);
 
     const fmtFab = make('button', 'ft-tool ft-fmt');
     fmtFab.type = 'button';

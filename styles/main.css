@@ -3059,15 +3059,21 @@ svg.pj-svg .pj-wire.sel > .pj-line {
   display: flex;
   gap: 6px;
 }
-.ft-fmt {
+.ft-fmt,
+.ft-wrap {
   position: absolute;
-  right: 14px;
   bottom: 14px;
   left: auto;
   z-index: 5;
   width: 30px;
   height: 30px;
   opacity: 0.85;
+}
+.ft-fmt {
+  right: 14px;
+}
+.ft-wrap {
+  right: 50px;
 }
 .ft-pop {
   position: absolute;

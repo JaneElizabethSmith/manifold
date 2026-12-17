@@ -1,4 +1,5 @@
-// The PROGRAM ... END_PROGRAM; wrapper: hidden in the editor, present in the file on disk.
+// POU wrappers (PROGRAM / FUNCTION_BLOCK / FUNCTION): hidden in the editor by default,
+// present in the file on disk, and optionally shown by the text-editor toggle.
 'use strict';
 
 const assert = require('node:assert/strict');
@@ -47,11 +48,30 @@ END_PROGRAM;
 
 test('wrap writes PROGRAM name ... END_PROGRAM; around the indented editor text', () => {
   assert.equal(programFile.wrap('simple_program', EDITOR), DISK);
+  assert.equal(programFile.wrap('PROGRAM', 'simple_program', EDITOR), DISK);
 });
 
-test('unwrap returns the program name and the text the editor shows', () => {
+test('wrap and unwrap support PROGRAM, FUNCTION_BLOCK and FUNCTION wrappers', () => {
+  ['PROGRAM', 'FUNCTION_BLOCK', 'FUNCTION'].forEach((kind) => {
+    const wrapped = programFile.wrap(kind, 'simple_unit', EDITOR);
+    assert(wrapped.startsWith(kind + ' simple_unit\n'), kind + ' header');
+    assert(wrapped.endsWith(programFile.endKeyword(kind) + ';\n'), kind + ' footer');
+    const u = programFile.unwrap(wrapped);
+    assert.equal(u.wrapped, true);
+    assert.equal(u.kind, kind);
+    assert.equal(u.name, 'simple_unit');
+    assert.equal(u.body, EDITOR);
+  });
+  assert.equal(programFile.normalizeKind('function_block'), 'FUNCTION_BLOCK');
+  assert.equal(programFile.normalizeKind('nonsense'), null);
+  assert.equal(programFile.endKeyword('function'), 'END_FUNCTION');
+  assert.throws(() => programFile.wrap('NOPE', 'x', ''), /unknown POU kind/);
+});
+
+test('unwrap returns the POU kind, name and the text the editor shows', () => {
   const u = programFile.unwrap(DISK);
   assert.equal(u.wrapped, true);
+  assert.equal(u.kind, 'PROGRAM');
   assert.equal(u.name, 'simple_program');
   assert.equal(u.body, EDITOR);
   assert.equal(IL.print(IL.parse(u.body)), u.body, 'the editor text is canonical IL');
@@ -82,7 +102,7 @@ test('blank lines inside the program stay empty (no trailing spaces)', () => {
 test('an empty program wraps to PROGRAM name / END_PROGRAM; and back to empty text', () => {
   const w = programFile.wrap('empty', '');
   assert.equal(w, 'PROGRAM empty\nEND_PROGRAM;\n');
-  assert.deepEqual(programFile.unwrap(w), { name: 'empty', body: '', wrapped: true });
+  assert.deepEqual(programFile.unwrap(w), { kind: 'PROGRAM', name: 'empty', body: '', wrapped: true });
 });
 
 test('the wrapped file keeps CHART blocks nested one more level', () => {
@@ -97,7 +117,19 @@ test('the wrapped file keeps CHART blocks nested one more level', () => {
 
 test('a file without a wrapper is shown as it is', () => {
   const u = programFile.unwrap(EDITOR);
-  assert.deepEqual(u, { name: null, body: EDITOR, wrapped: false });
+  assert.deepEqual(u, { kind: null, name: null, body: EDITOR, wrapped: false });
+});
+
+test('unwrap and wrap preserve comments around any POU wrapper', () => {
+  const text = '// header\nFUNCTION_BLOCK my_fb\n\tVAR_INPUT\n\t\tx : bool;\n\tEND_VAR;\n\n\tRUNG r\n\t\tXIC x;\n\t\tOTE y;\n\tEND_RUNG;\nEND_FUNCTION_BLOCK;\n';
+  const u = programFile.unwrap(text);
+  assert.equal(u.kind, 'FUNCTION_BLOCK');
+  assert.equal(u.name, 'my_fb');
+  assert(u.body.startsWith('// header\n'));
+  assert.equal(u.body.includes('RUNG r'), true);
+  const reparsed = IL.parse(text);
+  assert.equal(reparsed.kind, 'FUNCTION_BLOCK');
+  assert.equal(IL.print(reparsed), text);
 });
 
 test('comments before PROGRAM and after END_PROGRAM; are kept in the text', () => {
@@ -177,8 +209,49 @@ test('every example file is stored with a PROGRAM wrapper that the editor does n
   });
 });
 
-test('the plain parser does not accept the wrapper: the editor must strip it first', () => {
-  assert.throws(() => IL.parse(DISK), IL.ParseError);
+test('the parser accepts POU wrappers natively and prints them canonically', () => {
+  ['PROGRAM', 'FUNCTION_BLOCK', 'FUNCTION'].forEach((kind) => {
+    const body = 'VAR\n\tmotor : bool;\nEND_VAR;\n\nLOOP drive\n\tmotor := TRUE;\nEND_LOOP;\n';
+    const wrapped = programFile.wrap(kind, 'simple_unit', body);
+    const ast = IL.parse(wrapped);
+    assert.equal(ast.type, 'Program');
+    assert.equal(ast.kind, kind);
+    assert.equal(ast.name, 'simple_unit');
+    assert.equal(IL.print(ast), wrapped, kind + ' wrapper round-trips');
+    assert.equal(programFile.unwrap(IL.print(ast)).body, body);
+  });
+});
+
+test('a bare FUNCTION_BLOCK declaration keeps its declaration meaning', () => {
+  const declaration = 'FUNCTION_BLOCK valve_fb\n\tVAR_INPUT\n\t\topen : bool;\n\tEND_VAR;\nEND_FUNCTION_BLOCK;\n';
+  const ast = IL.parse(declaration);
+  assert.equal(ast.items[0].type, 'FunctionBlockDecl');
+  assert.equal(ast.items[0].name, 'valve_fb');
+  assert.equal(IL.print(ast), declaration);
+  const emptyWrapper = programFile.wrap('FUNCTION_BLOCK', 'empty_fb', '');
+  const emptyAst = IL.parse(emptyWrapper);
+  assert.equal(emptyAst.kind, 'FUNCTION_BLOCK');
+  assert.equal(IL.print(emptyAst), emptyWrapper);
+});
+
+test('the workspace and text-editor toolbar own the show/hide wrapper view toggle', () => {
+  const workspace = fs.readFileSync(path.join(__dirname, '..', 'js/workspace.js'), 'utf8');
+  const toolbar = fs.readFileSync(path.join(__dirname, '..', 'js/editor/floating-toolbar.js'), 'utf8');
+  const document = fs.readFileSync(path.join(__dirname, '..', 'js/editor/commands/document.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'styles/main.css'), 'utf8');
+  assert.match(workspace, /pouKind/);
+  assert.match(workspace, /pouName/);
+  assert.match(workspace, /iec-editor-show-pou-wrapper/);
+  assert.match(workspace, /togglePouWrapper/);
+  assert.match(workspace, /setPouWrapperShown/);
+  assert.match(workspace, /canTogglePouWrapper/);
+  assert.match(workspace, /info\.kind === 'PROGRAM'/);
+  assert.match(toolbar, /ft-wrap/);
+  assert.match(toolbar, /Show wrapper \(PROGRAM, FUNCTION_BLOCK or FUNCTION\)/);
+  assert.match(toolbar, /togglePouWrapper/);
+  assert.match(document, /isPouWrapperShown/);
+  assert.match(css, /\.ft-wrap\s*\{[^}]*right:\s*50px/);
+  assert.match(css, /\.ft-fmt\s*\{[^}]*right:\s*14px/);
 });
 
 console.log(`\n${passed} program-file tests passed`);

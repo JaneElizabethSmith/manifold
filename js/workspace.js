@@ -57,12 +57,14 @@
   const programFile = () => (root.IEC && root.IEC.programFile) || null;
 
   /**
-   * The text written to disk for a tab. The editor shows a file without its PROGRAM
-   * wrapper; other editors see it with PROGRAM name ... END_PROGRAM; around it.
+   * The text written to disk for a tab. The editor may hide the outer POU wrapper;
+   * other editors see it as PROGRAM, FUNCTION_BLOCK or FUNCTION ... END_...;.
    */
   function diskText(tab) {
     const pf = programFile();
-    return pf && tab.programName ? pf.wrap(tab.programName, tab.content) : tab.content;
+    return pf && tab.pouKind && tab.pouName && pf.appliesTo(tab.name)
+      ? pf.wrap(tab.pouKind, tab.pouName, tab.content)
+      : tab.content;
   }
 
   function joinPath(parent, child) {
@@ -158,8 +160,69 @@
     let selectedKind = 'directory';
     let tabDrag = null;
     let suppressTabClickPath = null;
+    let showPouWrapper = false;
+    try {
+      showPouWrapper =
+        !!(win && win.localStorage && win.localStorage.getItem('iec-editor-show-pou-wrapper') === '1');
+    } catch (error) {
+      // Storage may be unavailable; the toggle still works for this session.
+    }
 
     const activeTab = () => (activePath ? tabs.get(activePath) || null : null);
+
+    const tabHasWrapper = (tab) => {
+      const pf = programFile();
+      return !!(pf && tab && pf.appliesTo(tab.name));
+    };
+
+    const isSourceDirty = (tab) =>
+      tab.content !== tab.savedContent ||
+      (tabHasWrapper(tab) && (tab.pouKind !== tab.savedPouKind || tab.pouName !== tab.savedPouName));
+
+    /** What the text area shows for a tab: wrapped or bare according to the view toggle. */
+    function editorTextFor(tab) {
+      const pf = programFile();
+      if (showPouWrapper && pf && tab.pouKind && tab.pouName && pf.appliesTo(tab.name))
+        return pf.wrap(tab.pouKind, tab.pouName, tab.content);
+      return tab.content;
+    }
+
+    function rememberWrapperPreference() {
+      try {
+        if (win && win.localStorage)
+          win.localStorage.setItem('iec-editor-show-pou-wrapper', showPouWrapper ? '1' : '0');
+      } catch (error) {
+        // The view still changes when persistence is unavailable.
+      }
+    }
+
+    const canTogglePouWrapper = () => tabHasWrapper(activeTab());
+
+    /** Switches the wrapper view without changing what is stored on disk. */
+    function setPouWrapperShown(next) {
+      const value = !!next;
+      if (value === showPouWrapper) return showPouWrapper;
+      const tab = activeTab();
+      if (tab) syncActiveDraft();
+      showPouWrapper = value;
+      rememberWrapperPreference();
+      if (tab) {
+        const shown = editorTextFor(tab);
+        els.source.value = shown;
+        tab.viewText = shown;
+        ed.programmaticWrite = true;
+        ed.history.reset(shown, ed.layoutHistorySnapshot());
+        ed.sel.clear();
+        ed.update();
+      } else if (ed.floating && typeof ed.floating.refresh === 'function') {
+        ed.floating.refresh();
+      }
+      return showPouWrapper;
+    }
+
+    function togglePouWrapper() {
+      return setPouWrapperShown(!showPouWrapper);
+    }
 
     function reorderTabMap(paths) {
       const ordered = new Map();
@@ -281,11 +344,36 @@
     function syncActiveDraft() {
       const tab = activeTab();
       if (!tab) return;
-      tab.content = els.source.value;
+      const pf = programFile();
+      const raw = els.source.value;
+      // When the view toggle rebuilt the textarea, syncing the same text must not
+      // rewrite the tab through wrap/unwrap and accidentally canonicalize a bare file.
+      if (tab.viewText !== raw) {
+        if (showPouWrapper && pf && pf.appliesTo(tab.name)) {
+          const unwrapped = pf.unwrap(raw);
+          if (unwrapped.wrapped && !unwrapped.error) {
+            tab.pouKind = unwrapped.kind;
+            tab.pouName = unwrapped.name;
+            tab.pouError = null;
+            tab.content = unwrapped.body;
+          } else {
+            // While the wrapper is being edited it may be incomplete. Keep the text
+            // as it is so nothing is lost; saving writes it verbatim until it is fixed.
+            tab.pouKind = null;
+            tab.pouName = null;
+            tab.pouError = unwrapped.error || null;
+            tab.content = raw;
+          }
+        } else {
+          tab.content = raw;
+        }
+        tab.viewText = raw;
+      }
       if (holonIndex && extensionOf(tab.name) === 'hd') holonIndex.update(tab.path, tab.content);
       if (stIndex && extensionOf(tab.name) === 'st') {
-        const pf = programFile();
-        stIndex.update(tab.path, tab.content, tab.programName || (pf && pf.defaultName(tab.name)));
+        if (tab.pouKind === 'PROGRAM')
+          stIndex.update(tab.path, tab.content, tab.pouName || (pf && pf.defaultName(tab.name)));
+        else stIndex.remove(tab.path);
       }
       if (typeIndex && extensionOf(tab.name) === 'decl') typeIndex.update(tab.path, tab.content);
       if (extensionOf(tab.name) === 'hd' && ed.hd && ed.hd.getLayoutDocument) {
@@ -297,7 +385,7 @@
         tab.layoutDocument = ed.fbd.getLayoutDocument();
         tab.layoutContent = layoutContentFor(tab);
       }
-      tab.sourceDirty = tab.content !== tab.savedContent;
+      tab.sourceDirty = isSourceDirty(tab);
       tab.layoutDirty = (tab.layoutContent || '') !== (tab.layoutSavedContent || '');
       tab.dirty = tab.sourceDirty || tab.layoutDirty;
       renderTabs();
@@ -526,8 +614,10 @@
       activePath = path;
       ed.mode.setForFile(tab.name);
       applyLayoutDocument(tab);
-      els.source.value = tab.content;
-      ed.history.reset(tab.content, ed.layoutHistorySnapshot());
+      const shown = editorTextFor(tab);
+      els.source.value = shown;
+      tab.viewText = shown;
+      ed.history.reset(shown, ed.layoutHistorySnapshot());
       ed.sel.clear();
       ed.update();
       renderTabs();
@@ -553,10 +643,27 @@
       }
       try {
         const fileText = await loadFileText(descriptor);
-        // The editor works on the text without the PROGRAM wrapper that the file has.
         const pf = programFile();
-        const unwrapped = pf && pf.appliesTo(descriptor.name) ? pf.unwrap(fileText) : null;
-        const content = unwrapped ? unwrapped.body : fileText;
+        let content = fileText;
+        let pouKind = null;
+        let pouName = null;
+        let pouError = null;
+        if (pf && pf.appliesTo(descriptor.name)) {
+          const unwrapped = pf.unwrap(fileText);
+          if (unwrapped.wrapped && !unwrapped.error) {
+            content = unwrapped.body;
+            pouKind = unwrapped.kind || 'PROGRAM';
+            pouName = unwrapped.name || pf.defaultName(descriptor.name);
+          } else if (!unwrapped.error) {
+            // An older bare file is still treated as one program when it is next saved.
+            content = unwrapped.body;
+            pouKind = 'PROGRAM';
+            pouName = pf.defaultName(descriptor.name);
+          } else {
+            // Incomplete wrapper: show and save the text verbatim so nothing is lost.
+            pouError = unwrapped.error;
+          }
+        }
         const sidecar = await loadLayoutSidecar(descriptor);
         const tab = {
           path: descriptor.path,
@@ -565,8 +672,12 @@
           file: descriptor.file || null,
           content,
           savedContent: content,
-          // null: the file is stored as it is (plain text, or a wrapper that is incomplete).
-          programName: unwrapped && !unwrapped.error ? unwrapped.name || pf.defaultName(descriptor.name) : null,
+          pouKind,
+          pouName,
+          pouError,
+          savedPouKind: pouKind,
+          savedPouName: pouName,
+          viewText: '',
           layoutDocument: sidecar.document,
           layoutContent: sidecar.content,
           layoutSavedContent: sidecar.content,
@@ -579,8 +690,8 @@
         };
         tabs.set(tab.path, tab);
         activateTab(tab.path);
-        if (unwrapped && unwrapped.error) {
-          ed.note(descriptor.path + ' is shown as it is and will be saved as it is: ' + unwrapped.error);
+        if (pouError) {
+          ed.note(descriptor.path + ' is shown as it is and will be saved as it is: ' + pouError);
         }
       } catch (error) {
         ed.note('Could not open ' + descriptor.path + ': ' + error.message);
@@ -620,7 +731,7 @@
       if (!tab) return;
       if (tab.path === activePath) syncActiveDraft();
       if (hasSidecar(tab.name)) reconcileTabLayout(tab);
-      const sourceDirty = tab.content !== tab.savedContent;
+      const sourceDirty = isSourceDirty(tab);
       const layoutDirty = (tab.layoutContent || '') !== (tab.layoutSavedContent || '');
       if (!sourceDirty && !layoutDirty) {
         if (tab.path === activePath) ed.info(tab.name + ' is already saved');
@@ -641,6 +752,8 @@
             await writable.write(diskText(tab));
             await writable.close();
             tab.savedContent = tab.content;
+            tab.savedPouKind = tab.pouKind;
+            tab.savedPouName = tab.pouName;
           }
           if (layoutDirty && hasSidecar(tab.name)) {
             const parent = await directoryHandle(parentPath(tab.path), false);
@@ -663,7 +776,7 @@
             }
             tab.layoutSavedContent = tab.layoutContent;
           }
-          tab.sourceDirty = tab.content !== tab.savedContent;
+          tab.sourceDirty = isSourceDirty(tab);
           tab.layoutDirty = (tab.layoutContent || '') !== (tab.layoutSavedContent || '');
           tab.dirty = tab.sourceDirty || tab.layoutDirty;
           if (tab.path === activePath) ed.info(`Saved ${tab.path}${layoutDirty ? ' and its ' + extensionOf(tab.name).toUpperCase() + ' layout' : ''}`);
@@ -685,8 +798,10 @@
           link.remove();
           win.URL.revokeObjectURL(url);
           tab.savedContent = tab.content;
+          tab.savedPouKind = tab.pouKind;
+          tab.savedPouName = tab.pouName;
         }
-        tab.sourceDirty = tab.content !== tab.savedContent;
+        tab.sourceDirty = isSourceDirty(tab);
         tab.layoutDirty = (tab.layoutContent || '') !== (tab.layoutSavedContent || '');
         tab.dirty = tab.sourceDirty || tab.layoutDirty;
         renderTabs();
@@ -740,6 +855,44 @@
         });
       walk(rootNode);
 
+      const pf = programFile();
+      const infoCache = new Map();
+      const sourceInfo = async (file) => {
+        const open = tabs.get(file.path);
+        if (open) {
+          return {
+            kind: open.pouKind || null,
+            name: open.pouName || (pf && pf.defaultName(file.name)),
+            text: open.content,
+          };
+        }
+        try {
+          const raw = await loadFileText(file);
+          if (pf && pf.appliesTo(file.name)) {
+            const unwrapped = pf.unwrap(raw);
+            if (unwrapped.wrapped && !unwrapped.error) {
+              return {
+                kind: unwrapped.kind || 'PROGRAM',
+                name: unwrapped.name || pf.defaultName(file.name),
+                text: unwrapped.body,
+              };
+            }
+            if (!unwrapped.error) {
+              return { kind: 'PROGRAM', name: pf.defaultName(file.name), text: unwrapped.body };
+            }
+            return { kind: null, name: null, text: raw, error: unwrapped.error };
+          }
+          return { kind: null, name: null, text: raw };
+        } catch (error) {
+          // A file that cannot be read is left out of the index.
+          return null;
+        }
+      };
+      const infoFor = (file) => {
+        if (!infoCache.has(file.path)) infoCache.set(file.path, sourceInfo(file));
+        return infoCache.get(file.path);
+      };
+
       if (holonIndex) {
         const entries = [];
         for (const file of hdFiles) {
@@ -757,26 +910,15 @@
       }
 
       if (stIndex) {
-        const pf = programFile();
         const entries = [];
         for (const file of stFiles) {
-          const open = tabs.get(file.path);
-          try {
-            let text;
-            let name;
-            if (open) {
-              text = open.content;
-              name = open.programName || (pf && pf.defaultName(file.name));
-            } else {
-              const diskText = await loadFileText(file);
-              const unwrapped = pf && pf.appliesTo(file.name) ? pf.unwrap(diskText) : null;
-              text = unwrapped ? unwrapped.body : diskText;
-              name = (unwrapped && unwrapped.name) || (pf && pf.defaultName(file.name));
-            }
-            entries.push({ path: file.path, text, name });
-          } catch (error) {
-            // A file that cannot be read is left out of the index.
-          }
+          const info = await infoFor(file);
+          if (info && info.kind === 'PROGRAM')
+            entries.push({
+              path: file.path,
+              text: info.text,
+              name: info.name || (pf && pf.defaultName(file.name)),
+            });
         }
         stIndex.replaceAll(entries);
         const clashes = stIndex.duplicates();
@@ -797,13 +939,18 @@
         typeIndex.replaceAll(entries);
       }
 
-      // What a project file may name: the runnable files (program = file name, as the wrapper says) and the .hd blocks.
+      // What a project file may name: runnable PROGRAM files (named by their wrapper)
+      // and the .hd blocks. FUNCTION_BLOCK and FUNCTION files are reusable, not runnable.
       {
-        const pf = programFile();
-        projectNames.programs = runnableFiles.map((file) => {
-          const open = tabs.get(file.path);
-          return (open && open.programName) || (pf && pf.defaultName(file.name)) || file.name;
-        });
+        const infos = await Promise.all(runnableFiles.map((file) => infoFor(file)));
+        projectNames.programs = runnableFiles
+          .map((file, index) => {
+            const info = infos[index];
+            return info && info.kind === 'PROGRAM'
+              ? info.name || (pf && pf.defaultName(file.name))
+              : null;
+          })
+          .filter(Boolean);
         projectNames.blocks = holonIndex ? holonIndex.names() : [];
         projectNames.known = true;
       }
@@ -960,7 +1107,7 @@
         const dir = await directoryHandle(folderPath, false);
         const handle = await dir.getFileHandle(name, { create: true });
         const writable = await handle.createWritable();
-        await writable.write(pf && pf.appliesTo(name) ? pf.wrap(pf.defaultName(name), '') : '');
+        await writable.write(pf && pf.appliesTo(name) ? pf.wrap('PROGRAM', pf.defaultName(name), '') : '');
         await writable.close();
         await refreshWorkspace();
         await openFile({ kind: 'file', name, path: joinPath(folderPath, name), handle });
@@ -1221,6 +1368,10 @@
       openFile,
       saveActive,
       saveAll,
+      canTogglePouWrapper,
+      isPouWrapperShown: () => showPouWrapper,
+      setPouWrapperShown,
+      togglePouWrapper,
       get activePath() {
         return activePath;
       },

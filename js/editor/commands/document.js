@@ -196,9 +196,23 @@
 
       try {
         const fileText = await file.text();
-        // The editor shows the file without its PROGRAM ... END_PROGRAM; wrapper.
-        const text =
-          programFile && programFile.appliesTo(file.name) ? programFile.unwrap(fileText).body : fileText;
+        // Hidden wrapper is the default view; the application toggle can show the stored
+        // PROGRAM / FUNCTION_BLOCK / FUNCTION wrapper around the same body instead.
+        const showWrapper =
+          !!(ed.workspace && typeof ed.workspace.isPouWrapperShown === 'function' &&
+            ed.workspace.isPouWrapperShown());
+        let text = fileText;
+        if (programFile && programFile.appliesTo(file.name)) {
+          const unwrapped = programFile.unwrap(fileText);
+          if (unwrapped.wrapped && !unwrapped.error)
+            text = showWrapper
+              ? programFile.wrap(unwrapped.kind, unwrapped.name, unwrapped.body)
+              : unwrapped.body;
+          else if (!unwrapped.error)
+            text = showWrapper
+              ? programFile.wrap('PROGRAM', programFile.defaultName(file.name), unwrapped.body)
+              : unwrapped.body;
+        }
         // The extension decides the mode, and with it which toolbar controls are shown.
         ed.mode.setForFile(file.name);
         // Parse after selecting the language mode so the status and preview match the file.

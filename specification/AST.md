@@ -40,9 +40,14 @@ Line comments retain their existing leading/trailing placement. A block comment 
 ## Program
 
 ```
-Program { items: [VarBlock | StructType | EnumType | DerivedType | FunctionBlockDecl | Rung | Diagram | Chart | Loop], eofComments?: [Comment] }
+Program { kind?, name?, items: [VarBlock | StructType | EnumType | DerivedType | FunctionBlockDecl | Rung | Diagram | Chart | Loop], eofComments?: [Comment] }
 Comment = string | { kind: 'block', text: string }
 ```
+
+`kind` (`PROGRAM`, `FUNCTION_BLOCK` or `FUNCTION`) and `name` are present when the parsed text
+carries an explicit POU wrapper. They are absent on the bare editor text and on old files without a
+wrapper. A top-level `FUNCTION_BLOCK` whose body contains only `VAR` blocks stays a
+`FunctionBlockDecl` (an interface declaration) unless it is empty, which can only be a POU wrapper.
 
 ## Declarations
 

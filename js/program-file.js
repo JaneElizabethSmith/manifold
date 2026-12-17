@@ -1,16 +1,26 @@
 /*
- * The PROGRAM wrapper of a source file.
+ * The POU wrapper of a source file.
  *
- * In the editor a file is just its declarations and rungs, diagrams, charts or loops: the
- * enclosing program is implicit. On disk the same file is written the way any other
- * editor shows it:
+ * In the editor a file is normally its declarations and rungs, diagrams, charts or loops:
+ * the enclosing POU is hidden. On disk the same file is written the way any other
+ * editor shows it, as one of:
  *
  *     PROGRAM name
  *         ...the text the editor shows, indented one level...
  *     END_PROGRAM;
  *
- * `unwrap` strips that wrapper when a file is opened and `wrap` puts it back on save, so
- * the parser and every editor module only ever see the text without it.
+ *     FUNCTION_BLOCK name
+ *         ...
+ *     END_FUNCTION_BLOCK;
+ *
+ *     FUNCTION name
+ *         ...
+ *     END_FUNCTION;
+ *
+ * The extension chooses the language (.ld, .fbd, .sfc, .st, .il), while the outer
+ * wrapper chooses the POU kind and its name. `unwrap` strips the wrapper when a file is
+ * opened with the wrapper hidden and `wrap` puts it back on save. The editor can also
+ * show the wrapper in the text area; then the text is parsed and printed directly.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
@@ -20,13 +30,30 @@
 
   const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
   const INDENT = '\t';
+  const POU_KINDS = ['PROGRAM', 'FUNCTION_BLOCK', 'FUNCTION'];
+  const END_KEYWORDS = {
+    PROGRAM: 'END_PROGRAM',
+    FUNCTION_BLOCK: 'END_FUNCTION_BLOCK',
+    FUNCTION: 'END_FUNCTION',
+  };
   // Files in these languages are wrapped; plain text and other files are left alone.
   const WRAPPED_EXTENSIONS = new Set(['il', 'ld', 'fbd', 'sfc', 'st']);
 
-  /** Whether a file with this name is stored with a PROGRAM wrapper. */
+  /** Whether a file with this name is stored with a POU wrapper. */
   function appliesTo(fileName) {
     const match = /\.([^.]+)$/.exec(String(fileName || ''));
     return !!match && WRAPPED_EXTENSIONS.has(match[1].toLowerCase());
+  }
+
+  /** The canonical wrapper keyword, or null when `kind` is not a supported POU kind. */
+  function normalizeKind(kind) {
+    const value = String(kind || '').trim().toUpperCase();
+    return POU_KINDS.includes(value) ? value : null;
+  }
+
+  /** The closing keyword for a POU kind, for example `END_FUNCTION_BLOCK`. */
+  function endKeyword(kind) {
+    return END_KEYWORDS[normalizeKind(kind)] || null;
   }
 
   /**
@@ -47,7 +74,7 @@
     return (base || 'untitled') + extension.toLowerCase();
   }
 
-  /** A lowercase_snake_case PROGRAM name for a file that has none yet. */
+  /** A lowercase_snake_case POU name for a file that has none yet. */
   function defaultName(fileName) {
     const base = String(fileName || '')
       .replace(/^.*[\\/]/, '')
@@ -121,36 +148,54 @@
   }
 
   /**
-   * Splits file text into the program name and the text the editor shows.
-   *   { name, body, wrapped: true }   the file had PROGRAM name ... END_PROGRAM;
-   *   { name: null, body: text, wrapped: false }  there is no wrapper (an older file)
-   *   { name: null, body: text, wrapped: false, error }  a wrapper that is incomplete;
+   * Splits file text into the POU kind/name and the text the editor shows.
+   *   { kind, name, body, wrapped: true }   the file had KIND name ... END_KIND;
+   *   { kind: null, name: null, body: text, wrapped: false }  there is no wrapper (an older file)
+   *   { kind: null, name: null, body: text, wrapped: false, error }  a wrapper that is incomplete;
    *       the text is kept exactly as it is so that nothing is lost
-   * Comments before PROGRAM or after END_PROGRAM; stay in the text, at its start or end.
+   * Comments before the wrapper or after its end stay in the text, at its start or end.
    */
   function unwrap(text) {
     const words = codeWords(text);
     const first = words[0];
-    if (!first || first.word !== 'PROGRAM') return { name: null, body: text, wrapped: false };
+    if (!first || !POU_KINDS.includes(first.word))
+      return { kind: null, name: null, body: text, wrapped: false };
 
+    const kind = first.word;
+    const endKw = END_KEYWORDS[kind];
     const nameWord = words[1];
-    if (!nameWord || !IDENT.test(nameWord.word) || /^END_PROGRAM$/.test(nameWord.word)) {
-      return { name: null, body: text, wrapped: false, error: 'PROGRAM needs a name' };
+    if (!nameWord || !IDENT.test(nameWord.word) || /^END_/.test(nameWord.word)) {
+      return {
+        kind: null,
+        name: null,
+        body: text,
+        wrapped: false,
+        error: kind + ' needs a name',
+      };
     }
     let endIndex = -1;
     for (let k = words.length - 2; k >= 2; k--) {
-      if (words[k].word === 'END_PROGRAM' && words[k + 1].word === ';') {
+      if (words[k].word === endKw && words[k + 1].word === ';') {
         endIndex = k;
         break;
       }
     }
-    if (endIndex < 0) return { name: null, body: text, wrapped: false, error: 'missing END_PROGRAM;' };
-    if (!onlyTrivia(text.slice(words[endIndex + 1].end))) {
+    if (endIndex < 0) {
       return {
+        kind: null,
         name: null,
         body: text,
         wrapped: false,
-        error: 'only comments may follow END_PROGRAM;',
+        error: 'missing ' + endKw + ';',
+      };
+    }
+    if (!onlyTrivia(text.slice(words[endIndex + 1].end))) {
+      return {
+        kind: null,
+        name: null,
+        body: text,
+        wrapped: false,
+        error: 'only comments may follow ' + endKw + ';',
       };
     }
 
@@ -163,26 +208,55 @@
     if (body) parts.push(body);
     if (tail) parts.push(tail);
     return {
+      kind,
       name: defaultName(nameWord.word),
       body: parts.length ? parts.join('\n\n') + '\n' : '',
       wrapped: true,
     };
   }
 
-  /** The file text for a program: the editor text indented inside PROGRAM ... END_PROGRAM;. */
-  function wrap(name, body) {
-    // PROGRAM identifiers use lowercase_snake_case even when the source file name
+  /**
+   * The file text for a POU: the editor text indented inside KIND ... END_KIND;.
+   * `wrap(kind, name, body)` writes the chosen POU kind; the two-argument form
+   * `wrap(name, body)` is kept for older callers and writes a PROGRAM wrapper.
+   */
+  function wrap(kindOrName, nameOrBody, maybeBody) {
+    let kind = 'PROGRAM';
+    let name;
+    let body;
+    if (maybeBody === undefined) {
+      name = kindOrName;
+      body = nameOrBody;
+    } else {
+      const normalized = normalizeKind(kindOrName);
+      if (!normalized) throw new Error('unknown POU kind: ' + kindOrName);
+      kind = normalized;
+      name = nameOrBody;
+      body = maybeBody;
+    }
+    const endKw = END_KEYWORDS[kind];
+    // POU identifiers use lowercase_snake_case even when the source file name
     // is lowercase-kebab-case (or an older file has a non-canonical wrapper name).
-    const program = defaultName(name);
-    const text = String(body).replace(/\s+$/, '');
+    const identifier = defaultName(name);
+    const text = String(body == null ? '' : body).replace(/\s+$/, '');
     const inner = text
       ? text
           .split('\n')
           .map((line) => (line.trim() ? INDENT + line : ''))
           .join('\n') + '\n'
       : '';
-    return 'PROGRAM ' + program + '\n' + inner + 'END_PROGRAM;\n';
+    return kind + ' ' + identifier + '\n' + inner + endKw + ';\n';
   }
 
-  return { appliesTo, defaultName, kebabCaseFileName, unwrap, wrap };
+  return {
+    POU_KINDS,
+    END_KEYWORDS,
+    appliesTo,
+    defaultName,
+    endKeyword,
+    kebabCaseFileName,
+    normalizeKind,
+    unwrap,
+    wrap,
+  };
 });

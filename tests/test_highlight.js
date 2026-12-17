@@ -54,6 +54,24 @@ test('control words and instructions are keywords (purple)', () => {
     ['keyword', 'ON'],
     ['variable', 'linux'],
   ]);
+  assert.deepStrictEqual(
+    kinds('PROGRAM p VAR x : bool; END_VAR; END_PROGRAM; FUNCTION f END_FUNCTION; FUNCTION_BLOCK fb END_FUNCTION_BLOCK;'),
+    [
+      ['keyword', 'PROGRAM'],
+      ['variable', 'p'],
+      ['keyword', 'VAR'],
+      ['variable', 'x'],
+      ['type', 'bool'],
+      ['keyword', 'END_VAR'],
+      ['keyword', 'END_PROGRAM'],
+      ['keyword', 'FUNCTION'],
+      ['variable', 'f'],
+      ['keyword', 'END_FUNCTION'],
+      ['keyword', 'FUNCTION_BLOCK'],
+      ['variable', 'fb'],
+      ['keyword', 'END_FUNCTION_BLOCK'],
+    ],
+  );
 });
 
 test('TRUE and FALSE are boolean literals (blue), not keywords', () => {

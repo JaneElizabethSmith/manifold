@@ -215,11 +215,26 @@ source lines, but leaves focus in the graphical editor and does not place a care
 2. In the matching `commands/*.js`, add the button handler: `ed.parseOrNote()` -> change the AST -> `ed.commit(ast)` (keeps the selection) or `ed.rewrite(fn)` (clears it).
 3. If the button depends on the selection, enable it in `toolbar-state.js`.
 
-## The PROGRAM wrapper (`js/program-file.js`)
+## The POU wrapper (`js/program-file.js`)
 
-Every source file is one program, and the editor treats that as implicit: the text area, the parser and
-all commands see only the declarations and the rungs, diagrams, charts or loops. On disk the same file is
-wrapped, the way any other editor (Notepad, say) shows it:
+Every wrapped source file describes one POU, and by default the editor treats its outer wrapper as
+implicit: the text area, the parser and all commands see only the declarations and the rungs,
+diagrams, charts or loops. On disk the same file is wrapped, the way any other editor (Notepad, say)
+shows it. Three POU kinds are supported, chosen by the wrapper keyword:
+
+```text
+PROGRAM simple_program
+    ...
+END_PROGRAM;
+
+FUNCTION_BLOCK motor_controller
+    ...
+END_FUNCTION_BLOCK;
+
+FUNCTION scale_value
+    ...
+END_FUNCTION;
+```
 
 On disk (what another editor shows):
 
@@ -237,7 +252,7 @@ PROGRAM simple_program
 END_PROGRAM;
 ```
 
-In this editor (the same file, wrapper hidden):
+In this editor (the same file, wrapper hidden by default):
 
 ```text
 VAR
@@ -251,17 +266,30 @@ RUNG motor_indication
 END_RUNG;
 ```
 
-File names use lowercase-kebab-case and their `PROGRAM` identifiers use lowercase_snake_case;
-`defaultName` converts the file-name form to the program-name form. `unwrap` strips the wrapper when a file
-is opened or dropped on the editor and remembers the program name on the tab; `wrap` writes it back,
-indented one level, on Save (and for the download fallback). It applies to
-`.il`, `.ld`, `.fbd`, `.sfc` and `.st` files only; `.hd` holon files are never wrapped. A file without a wrapper (an older file) is shown as it is
-and gets a wrapper named after the file when it is next saved; a new file starts as an empty program. A
-wrapper that is incomplete (no name, no `END_PROGRAM;`, code after it) is reported and the file is shown and
-saved exactly as it is, so nothing is lost. Comments outside the wrapper end up at the start or end of the
-editor text. `IL.parse` itself does not accept `PROGRAM`: it is a file-storage convention, not part of the
-language the editor edits. The example files in `examples/` are stored in the wrapped form, and tests read
-them through `tests/example_files.js`, which unwraps them.
+The **Show wrapper** button beside **Format** at the bottom-right of the text pane toggles the view
+between that bare editor text and the full wrapped text. The preference is remembered in
+`localStorage`; toggling is a view change only, and the file on disk always stays in the full wrapped
+form. Each tab remembers `pouKind`, `pouName`, `content` and the saved values, so editing the wrapper
+keyword or name while it is shown also updates what is saved.
+
+File names use lowercase-kebab-case and POU identifiers use lowercase_snake_case; `defaultName`
+converts the file-name form to the identifier form. `unwrap` splits the file into `{ kind, name, body,
+wrapped }` when a file is opened; `wrap(kind, name, body)` writes it back, indented one level, on Save
+(and for the download fallback). Calling `wrap(name, body)` with two arguments remains accepted and
+writes a `PROGRAM` wrapper. Wrappers apply to `.il`, `.ld`, `.fbd`, `.sfc` and `.st` files only; `.hd`
+holon files, `.decl` declaration files and `.iec` project files are never wrapped. A file without a
+wrapper (an older file) is shown as it is and gets a `PROGRAM` wrapper named after the file when it
+is next saved; a new file starts as an empty program. A wrapper that is incomplete (no name, no
+`END_<KIND>;`, code after it) is reported and the file is shown and saved exactly as it is, so
+nothing is lost. Comments outside the wrapper end up at the start or end of the editor text.
+
+`IL.parse` accepts the POU wrappers natively as a `Program` node with `kind` and `name`, and
+`IL.print` preserves them, so formatting and graphical edits also work while the wrapper is visible.
+A bare top-level `FUNCTION_BLOCK` declaration (used in `.decl` files and interface sections) remains
+a `FunctionBlockDecl` when its body contains only `VAR` blocks. In the workspace indexes, only files
+whose wrapper is `PROGRAM` count as runnable programs; `FUNCTION_BLOCK` and `FUNCTION` files are
+reusable definitions rather than project program instances. The example files in `examples/` are
+stored in the wrapped form, and tests read them through `tests/example_files.js`, which unwraps them.
 
 ## Block labels are handles
 
@@ -333,7 +361,7 @@ APPLICATION > MAP hierarchy reads as distinct layers rather than tightly nested 
 
 ## Floating toolbar (js/editor/floating-toolbar.js)
 
-The old button bar (`#bar`) and the header buttons Save, Delete selected, Undo, Redo and Format are no longer visible. They stay in `index.html` as a hidden command layer, so each command keeps a single implementation and its enabled/disabled state; `floating-toolbar.js` is the only visible way to reach them. It provides the floating tool strip (select, connect, branch, split, nest, fork, sync, add, more), the add-element palette and "more" menu, the right-click horizontal menu, double-click renaming, the Ctrl+Y and Delete shortcuts (Ctrl+S, Ctrl+Z existed), the format icon at the bottom-left of the text pane, the view-option icons (line jumps, hide actions, return arrows, layout lock, auto-arrange), the empty `.iec` chooser and the dashed "add a type" dock of Declaration Files. The bottom-left icon strip uses one order in every mode: options shared by more modes come first (cross-drag, then connection nodes/line jumps), with single-mode options after them.
+The old button bar (`#bar`) and the header buttons Save, Delete selected, Undo, Redo and Format are no longer visible. They stay in `index.html` as a hidden command layer, so each command keeps a single implementation and its enabled/disabled state; `floating-toolbar.js` is the only visible way to reach them. It provides the floating tool strip (select, connect, branch, split, nest, fork, sync, add, more), the add-element palette and "more" menu, the right-click horizontal menu, double-click renaming, the Ctrl+Y and Delete shortcuts (Ctrl+S, Ctrl+Z existed), the format and show/hide-wrapper icons at the bottom-right of the text pane, the view-option icons (line jumps, hide actions, return arrows, layout lock, auto-arrange), the empty `.iec` chooser and the dashed "add a type" dock of Declaration Files. The bottom-left icon strip uses one order in every mode: options shared by more modes come first (cross-drag, then connection nodes/line jumps), with single-mode options after them.
 
 Undo/redo: the textarea keeps the browser's own undo while the person types, but a graphical or toolbar edit is written programmatically, which the browser's undo stack never sees. So the editor marks such writes (`ed.programmaticWrite`, cleared on the next `input`), and `commands/document.js` handles Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y with the editor history whenever the textarea holds focus and the last change was one of those (`js/editor/history.js`).
 

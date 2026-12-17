@@ -48,6 +48,13 @@
   // Words that open or close a block; a chart cannot be named after one of them.
   const CHART_RESERVED = ['INITIAL', 'STEP', 'END_STEP', 'TRANSITION', 'CHART', 'END_CHART'];
   const JOIN_OPS = ['OR', 'ADD', 'SUB', 'MUL', 'DIV'];
+  // POU wrappers: a source file can name its enclosing program, function block or function.
+  const POU_KINDS = ['PROGRAM', 'FUNCTION_BLOCK', 'FUNCTION'];
+  const POU_END = {
+    PROGRAM: 'END_PROGRAM',
+    FUNCTION_BLOCK: 'END_FUNCTION_BLOCK',
+    FUNCTION: 'END_FUNCTION',
+  };
 
   // IEC 61499 holon blocks (.hd files). Event types pair the standard's event pins:
   //   manage  = INIT / INITO     call = REQ / CNF     respond = IND / RSP
@@ -367,7 +374,7 @@
     // Block comments are stored as structured entries in the same comment
     // lists as line comments. A comment inside an instruction is moved before
     // that instruction when printed, keeping it visible and attached to it.
-    const claimedBlockComments = new WeakSet();
+    let claimedBlockComments = new WeakSet();
     function takeBlockComments(fromIndex, toIndex) {
       const comments = [];
       for (let i = fromIndex; i < toIndex; i++) {
@@ -974,7 +981,20 @@
         next();
       }
       const endTok = next();
-      const body = src.slice(bodyStart, endTok.start).replace(/\r\n?/g, '\n');
+      let body = src.slice(bodyStart, endTok.start).replace(/\r\n?/g, '\n');
+      // Inside a POU wrapper the whole loop is indented one level more. Store the
+      // body relative to the LOOP line's own indentation so the printer can add
+      // the wrapper indentation exactly once when the wrapper is shown.
+      const lineStart = src.lastIndexOf('\n', loopTok.start - 1) + 1;
+      const linePrefix = src.slice(lineStart, loopTok.start);
+      const baseIndent = /^[ \t]*$/.test(linePrefix) ? linePrefix : '';
+      if (baseIndent) {
+        const lines = body.split('\n');
+        for (let i = 1; i < lines.length; i++) {
+          if (lines[i].startsWith(baseIndent)) lines[i] = lines[i].slice(baseIndent.length);
+        }
+        body = lines.join('\n');
+      }
       const semi = expectSym(';');
       const node = meta({ type: 'Loop', name: nameTok.text, source: body }, loopTok, null, headerEnd);
       if (semi.trailing !== null) node.endTrailing = semi.trailing;
@@ -1383,27 +1403,76 @@
     }
 
     // ---- program
+    function parseTopLevelItem() {
+      const t = peek();
+      if (isKw(t, 'TYPE')) return parseTypeDecl();
+      if (isKw(t, 'FUNCTION_BLOCK')) return parseFunctionBlockDecl();
+      if (t.type === 'ident' && VAR_KINDS.indexOf(t.text) >= 0) return parseVarBlock();
+      if (isKw(t, 'RUNG')) return parseRung();
+      if (isKw(t, 'DIAGRAM')) return parseDiagram();
+      if (isKw(t, 'LOOP')) return parseLoop();
+      if (isKw(t, 'CHART')) return parseChart();
+      if (isKw(t, 'BASIC') || isKw(t, 'COMPOSITE') || isKw(t, 'SERVICE')) return parseHolonBlock();
+      if (isKw(t, 'STEP') || isKw(t, 'INITIAL') || isKw(t, 'TRANSITION'))
+        fail(describe(t) + ' must be inside a CHART ... END_CHART block');
+      fail(
+        'expected a VAR block or a RUNG, DIAGRAM, CHART, LOOP, TYPE, FUNCTION_BLOCK, BASIC, COMPOSITE or SERVICE but found ' +
+          describe(t),
+      );
+    }
+
+    // A source file can carry a POU wrapper: PROGRAM, FUNCTION_BLOCK or FUNCTION.
+    // Its body holds the same declarations and networks as a bare file, one level in.
+    // A bare FUNCTION_BLOCK declaration (used in .decl files and interface sections)
+    // contains only VAR blocks, so a FUNCTION_BLOCK with other items is a file wrapper.
+    function parsePouWrapper() {
+      const first = peek();
+      if (first.type !== 'ident' || POU_KINDS.indexOf(first.text) < 0) return null;
+      const kind = first.text;
+      const startP = p;
+      try {
+        const kwTok = expectKw(kind);
+        const nameTok = expectIdent('a ' + kind.toLowerCase() + ' name');
+        if (/^END_/.test(nameTok.text)) fail('expected a ' + kind.toLowerCase() + ' name', nameTok);
+        const endKw = POU_END[kind];
+        const node = meta(
+          { type: 'Program', kind, name: nameTok.text, items: [] },
+          kwTok,
+          nameTok.trailing,
+        );
+        while (!isKw(peek(), endKw)) {
+          if (peek().type === 'eof') fail('missing ' + endKw);
+          node.items.push(parseTopLevelItem());
+        }
+        closeBlock(node, endKw);
+        if (peek().type !== 'eof') fail('only comments may follow ' + endKw + ';');
+        if (kind === 'FUNCTION_BLOCK' && node.items.length > 0 &&
+            node.items.every((item) => item.type === 'VarBlock')) {
+          p = startP;
+          claimedBlockComments = new WeakSet();
+          return null;
+        }
+        const eof = peek();
+        if (eof.leading.length) node.eofComments = eof.leading;
+        return node;
+      } catch (error) {
+        if (kind !== 'FUNCTION_BLOCK') throw error;
+        // A FUNCTION_BLOCK at the start of a bare file may be an interface
+        // declaration (or contain one); let the ordinary body parser decide.
+        p = startP;
+        claimedBlockComments = new WeakSet();
+        return null;
+      }
+    }
+
+    const wrapped = parsePouWrapper();
+    if (wrapped) return wrapped;
+
     const program = { type: 'Program', items: [] };
     for (;;) {
       const t = peek();
       if (t.type === 'eof') break;
-      if (isKw(t, 'TYPE')) program.items.push(parseTypeDecl());
-      else if (isKw(t, 'FUNCTION_BLOCK')) program.items.push(parseFunctionBlockDecl());
-      else if (t.type === 'ident' && VAR_KINDS.indexOf(t.text) >= 0)
-        program.items.push(parseVarBlock());
-      else if (isKw(t, 'RUNG')) program.items.push(parseRung());
-      else if (isKw(t, 'DIAGRAM')) program.items.push(parseDiagram());
-      else if (isKw(t, 'LOOP')) program.items.push(parseLoop());
-      else if (isKw(t, 'CHART')) program.items.push(parseChart());
-      else if (isKw(t, 'BASIC') || isKw(t, 'COMPOSITE') || isKw(t, 'SERVICE'))
-        program.items.push(parseHolonBlock());
-      else if (isKw(t, 'STEP') || isKw(t, 'INITIAL') || isKw(t, 'TRANSITION'))
-        fail(describe(t) + ' must be inside a CHART ... END_CHART block');
-      else
-        fail(
-          'expected a VAR block or a RUNG, DIAGRAM, CHART, LOOP, TYPE, FUNCTION_BLOCK, BASIC, COMPOSITE or SERVICE but found ' +
-            describe(t),
-        );
+      program.items.push(parseTopLevelItem());
     }
     const eof = peek();
     if (eof.leading.length) program.eofComments = eof.leading;
@@ -1414,7 +1483,7 @@
 
   function print(program, options) {
     const sortConnects = !!(options && options.sortConnects);
-    const out = [];
+    let out = [];
     const ind = (d) => '\t'.repeat(d);
     const cmt = (text) => {
       if (!text) return '//';
@@ -1781,35 +1850,56 @@
       });
     }
 
-    program.items.forEach((item, idx) => {
-      if (idx > 0) out.push('');
-      if (item.type === 'VarBlock') varBlock(item);
-      else if (item.type === 'StructType') structType(item);
-      else if (item.type === 'EnumType') enumType(item);
-      else if (item.type === 'DerivedType') derivedType(item);
-      else if (item.type === 'FunctionBlockDecl') functionBlockDecl(item);
-      else if (item.type === 'Rung')
-        block(item, 0, 'RUNG ' + item.name, 'END_RUNG', (dd) =>
-          item.body.forEach((e) => element(e, dd)),
-        );
-      else if (item.type === 'Chart')
-        block(item, 0, 'CHART ' + item.name, 'END_CHART', (dd) =>
-          item.body.forEach((e, i) => {
-            if (i > 0) out.push('');
-            chartItem(e, dd);
-          }),
-        );
-      else if (item.type === 'Diagram')
-        block(item, 0, 'DIAGRAM ' + item.name, 'END_DIAGRAM', (dd) =>
-          item.body.forEach((e) => element(e, dd)),
-        );
-      else if (item.type === 'BasicBlock' || item.type === 'CompositeBlock' || item.type === 'ServiceBlock')
-        holonBlock(item);
-      else if (item.type === 'Loop') {
-        lead(item, 0);
-        out.push('LOOP ' + item.name + (item.source || '') + tail('END_LOOP;', item.endTrailing));
-      } else throw new Error('cannot print node type ' + item.type);
-    });
+    function printItems() {
+      program.items.forEach((item, idx) => {
+        if (idx > 0) out.push('');
+        if (item.type === 'VarBlock') varBlock(item);
+        else if (item.type === 'StructType') structType(item);
+        else if (item.type === 'EnumType') enumType(item);
+        else if (item.type === 'DerivedType') derivedType(item);
+        else if (item.type === 'FunctionBlockDecl') functionBlockDecl(item);
+        else if (item.type === 'Rung')
+          block(item, 0, 'RUNG ' + item.name, 'END_RUNG', (dd) =>
+            item.body.forEach((e) => element(e, dd)),
+          );
+        else if (item.type === 'Chart')
+          block(item, 0, 'CHART ' + item.name, 'END_CHART', (dd) =>
+            item.body.forEach((e, i) => {
+              if (i > 0) out.push('');
+              chartItem(e, dd);
+            }),
+          );
+        else if (item.type === 'Diagram')
+          block(item, 0, 'DIAGRAM ' + item.name, 'END_DIAGRAM', (dd) =>
+            item.body.forEach((e) => element(e, dd)),
+          );
+        else if (item.type === 'BasicBlock' || item.type === 'CompositeBlock' || item.type === 'ServiceBlock')
+          holonBlock(item);
+        else if (item.type === 'Loop') {
+          lead(item, 0);
+          out.push('LOOP ' + item.name + (item.source || '') + tail('END_LOOP;', item.endTrailing));
+        } else throw new Error('cannot print node type ' + item.type);
+      });
+    }
+
+    if (program.kind && program.name) {
+      lead(program, 0);
+      out.push(tail(program.kind + ' ' + program.name, program.trailing));
+      const outer = out;
+      const body = [];
+      out = body;
+      printItems();
+      out = outer;
+      body.forEach((chunk) =>
+        String(chunk)
+          .split('\n')
+          .forEach((line) => out.push(line ? ind(1) + line : '')),
+      );
+      writeComments(program.dangling, 1);
+      out.push(tail('END_' + program.kind + ';', program.endTrailing));
+    } else {
+      printItems();
+    }
     if (program.eofComments && program.eofComments.length) {
       if (out.length) out.push('');
       writeComments(program.eofComments, 0);
