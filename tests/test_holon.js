@@ -74,6 +74,46 @@ test('an ECC action may omit the algorithm or the events', () => {
   fails(src('\t\t\tACTION\n\t\t\tEND_ACTION;\n'), /algorithm, a FOR event, or both/);
 });
 
+test('an ECC action with no algorithm is legal but warns', () => {
+  const eventOnly = block(`BASIC b
+	EVENT_OUTPUT
+		done : manage;
+	END_EVENT;
+	VAR
+		alg : prog;
+	END_VAR;
+	CHART
+		INITIAL STEP s
+			ACTION
+				FOR done;
+			END_ACTION;
+		END_STEP;
+	END_CHART;
+END_BASIC;
+`);
+  const diags = V.validateHolon(eventOnly);
+  assert.deepStrictEqual(codes(diags), ['ECC_ACTION_NO_ALGORITHM']);
+  assert.strictEqual(diags[0].severity, 'warning');
+  assert.match(diags[0].message, /no algorithm/i);
+  const withAlgorithm = block(`BASIC b
+	EVENT_OUTPUT
+		done : manage;
+	END_EVENT;
+	VAR
+		alg : prog;
+	END_VAR;
+	CHART
+		INITIAL STEP s
+			ACTION alg
+				FOR done;
+			END_ACTION;
+		END_STEP;
+	END_CHART;
+END_BASIC;
+`);
+  assert.deepStrictEqual(V.validateHolon(withAlgorithm), []);
+});
+
 test('several FOR lines keep their order', () => {
   const b = block(basicSrc.replace('FOR configured_event;', 'FOR configured_event;\n\t\t\t\tFOR client_confirmed_event;'));
   const action = b.body.find((i) => i.type === 'Chart').body[0].body[0];

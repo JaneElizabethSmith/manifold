@@ -596,7 +596,11 @@
       }
       if (found) {
         els.del.disabled = false;
-        if (found.type === 'ecc') els.rn.disabled = els.ren.disabled = true;
+        if (found.type === 'ecc') {
+          const name = found.kind === 'step' ? found.node.name : '';
+          els.rn.disabled = els.ren.disabled = !name;
+          els.rn.value = name;
+        }
         if (found.type === 'declaration') {
           els.rn.disabled = els.ren.disabled = false;
           els.rn.value = found.node.name;
@@ -614,7 +618,7 @@
       let r;
       if (operation === 'addStep') r = hdEdit.addEccStep(block, els.eccStepName.value, els.eccInitial.checked);
       if (operation === 'addTransition') r = hdEdit.addEccTransition(block, line, els.eccTarget.value, els.eccCondition.value);
-      if (operation === 'addAction') r = hdEdit.eccAction(block, line, els.eccAlgorithm.value, els.eccEvents.value);
+      if (operation === 'addAction') r = hdEdit.eccAction(block, line, els.eccAlgorithm.value, '');
       if (operation === 'updateStep' || operation === 'makeInitial') {
         const found = hdEdit.findAt(block, line);
         if (!found || found.type !== 'ecc' || found.kind !== 'step') return ed.note('Select an ECC state in the diagram');
@@ -1048,6 +1052,13 @@
       const line = ed.sel.line;
       if (line && line === block.line) return renameBlock(ast, block);
       const found = line ? hdEdit.findAt(block, line) : null;
+      if (found && found.type === 'ecc' && found.kind === 'step') {
+        const r = hdEdit.editEccStep(block, line, els.rn.value, !!found.node.initial);
+        if (r.error) return ed.note(r.error);
+        ed.commit(ast);
+        if (r.node && r.node.line) ed.selection.pick(r.node.line);
+        return;
+      }
       const r = hdEdit.renameDecl(block, line, els.rn.value);
       if (r.error) return ed.note(r.error);
       if (found && found.kind === 'local') layoutDocument = hdLayout.renameInstance(layoutDocument, r.old, r.name);

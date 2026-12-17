@@ -231,8 +231,23 @@
     for (const step of eccSteps(chart)) {
       if (step.line === line) return { kind: 'step', node: step, step, chart };
       for (const node of step.body) {
-        // A FOR line of an ECC action selects that action too.
-        if (node.line === line || (node.eventLines || []).indexOf(line) >= 0)
+        if (node.type === 'EccAction') {
+          const eventIndex = Array.isArray(node.eventLines)
+            ? node.eventLines.indexOf(line)
+            : -1;
+          if (eventIndex >= 0)
+            return {
+              kind: 'action',
+              node,
+              step,
+              chart,
+              eventIndex,
+              event: node.events[eventIndex],
+            };
+        }
+        // The ACTION/algorithm line still selects the whole action; a FOR event line
+        // records which single emission it represents.
+        if (node.line === line)
           return { kind: node.type === 'Transition' ? 'transition' : 'action', node, step, chart };
       }
     }
@@ -293,7 +308,7 @@
     if (!found || found.kind !== 'step') return { error: 'Select the ECC step that owns the action' };
     algorithm = String(algorithm || '').trim() || null;
     events = String(events || '').split(/[,\s]+/).map((e) => e.trim()).filter(Boolean);
-    if (!algorithm && !events.length) return { error: 'Enter an algorithm, output event, or both' };
+    if (!algorithm && !events.length) return { error: 'Enter an algorithm' };
     if (algorithm && !declarations(block).some((d) => d.kind === 'local' && d.node.name === algorithm))
       return { error: `Unknown algorithm: ${algorithm}` };
     const outputs = new Set(declarations(block).filter((d) => d.kind === 'eventOut').map((d) => d.node.name));
@@ -317,6 +332,28 @@
     found.node.algorithm = algorithm; found.node.events = events;
     return { ok: true, node: found.node };
   }
+  /** Adds one FOR output event to an existing ECC action. */
+  function addEccActionEvent(block, line, eventName) {
+    const found = eccFind(block, line);
+    if (!found || found.kind !== 'action') return { error: 'Select an ECC action first' };
+    const name = String(eventName || '').trim();
+    if (!name) return { error: 'Choose an output event to add' };
+    const outputs = new Set(declarations(block).filter((d) => d.kind === 'eventOut').map((d) => d.node.name));
+    if (!outputs.has(name)) return { error: `Unknown output event: ${name}` };
+    if (found.node.events.indexOf(name) >= 0)
+      return { error: `${name} is already an output event of this action` };
+    found.node.events.push(name);
+    return { ok: true, node: found.node, event: name };
+  }
+  /** Removes one named FOR output event from an existing ECC action. */
+  function removeEccActionEvent(block, line, eventName) {
+    const found = eccFind(block, line);
+    if (!found || found.kind !== 'action') return { error: 'Select an ECC action first' };
+    const name = String(eventName || '').trim();
+    const eventIndex = found.node.events.indexOf(name);
+    if (eventIndex < 0) return { error: `${name} is not an output event of this action` };
+    return removeEccEvent(Object.assign({}, found, { eventIndex }));
+  }
   function findAt(block, line) {
     const ecc = eccFind(block, line);
     if (ecc) return { type: 'ecc', ...ecc };
@@ -324,6 +361,20 @@
     if (d) return { type: 'declaration', ...d };
     const c = block.body.find((i) => i.type === 'Connect' && i.line === line);
     return c ? { type: 'connect', node: c } : null;
+  }
+
+  /** Removes one FOR event emission from an ECC action, dropping an action left empty. */
+  function removeEccEvent(found) {
+    const action = found.node;
+    const index = found.eventIndex;
+    const name = action.events[index];
+    action.events.splice(index, 1);
+    if (Array.isArray(action.eventLines)) action.eventLines.splice(index, 1);
+    if (!action.algorithm && !action.events.length) {
+      found.step.body.splice(found.step.body.indexOf(action), 1);
+      return { ok: true, what: 'ECC action', name, event: true };
+    }
+    return { ok: true, what: 'ECC event', name, event: true };
   }
 
   /** Deletes the declaration or connection at `line`. `target` limits a connection to one wire. */
@@ -338,7 +389,11 @@
         });
         const rest = eccSteps(found.chart);
         if (found.node.initial && rest.length) rest[0].initial = true;
-      } else found.step.body.splice(found.step.body.indexOf(found.node), 1);
+        return { ok: true, what: 'ECC step' };
+      }
+      if (found.kind === 'action' && Number.isInteger(found.eventIndex))
+        return removeEccEvent(found);
+      found.step.body.splice(found.step.body.indexOf(found.node), 1);
       return { ok: true, what: 'ECC ' + found.kind };
     }
     if (!found) return { error: 'Select an event, a variable, an instance or a wire first' };
@@ -395,6 +450,6 @@
 
   return {
     blockOf, allowedKinds, localLabel, addDeclaration, addConnection, removeAt, renameDecl,
-    findAt, declarations, checkName, eccChart, eccSteps, addEccStep, editEccStep, addEccTransition, editEccTransition, eccAction, editEccAction, rankOf, IDENT,
+    findAt, declarations, checkName, eccChart, eccSteps, addEccStep, editEccStep, addEccTransition, editEccTransition, eccAction, editEccAction, addEccActionEvent, removeEccActionEvent, rankOf, IDENT,
   };
 });

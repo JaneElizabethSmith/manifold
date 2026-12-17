@@ -119,6 +119,54 @@ test('deleting an instance removes its wires and its ECC actions', () => {
   roundTrips(basic.ast);
 });
 
+test('deleting one ECC event emission keeps the action, its algorithm and its other emissions', () => {
+  const src = ex('holon-basic.hd').replace(
+    'FOR configured_event;',
+    'FOR configured_event;\n\t\t\t\tFOR client_confirmed_event;',
+  );
+  const ast = IL.parse(src);
+  const block = E.blockOf(ast);
+  const idle = E.eccSteps(E.eccChart(block)).find((step) => step.name === 'idle');
+  const action = idle.body.find((node) => node.type === 'EccAction');
+  assert.deepStrictEqual(action.events, ['configured_event', 'client_confirmed_event']);
+  const firstLine = action.eventLines[0];
+  const secondLine = action.eventLines[1];
+  const r = E.removeAt(block, firstLine);
+  assert.strictEqual(r.ok, true);
+  assert.strictEqual(r.what, 'ECC event');
+  assert.strictEqual(action.algorithm, 'set_idle');
+  assert.deepStrictEqual(action.events, ['client_confirmed_event']);
+  assert.deepStrictEqual(Array.from(action.eventLines), [secondLine]);
+  const out = text(ast);
+  assert.match(out, /ACTION set_idle\n\s+FOR client_confirmed_event;/);
+  assert.ok(!/FOR configured_event;/.test(out), 'only that emission is removed from the action');
+  assert.ok(out.includes('CONNECT FROM self.configured_event TO self.run;'), 'the event declaration and wire stay');
+  roundTrips(ast);
+});
+
+test('deleting the last ECC event emission keeps an algorithm action and drops an event-only action', () => {
+  const { ast, block } = load('holon-basic.hd');
+  const idle = E.eccSteps(E.eccChart(block)).find((step) => step.name === 'idle');
+  const action = idle.body.find((node) => node.type === 'EccAction');
+  assert.strictEqual(E.removeAt(block, action.eventLines[0]).what, 'ECC event');
+  const out = text(ast);
+  assert.ok(out.includes('ACTION set_idle'));
+  assert.ok(!out.includes('FOR configured_event;'));
+  roundTrips(ast);
+
+  const eventOnlySource = ex('holon-basic.hd').replace('ACTION set_idle', 'ACTION');
+  const eventOnlyAst = IL.parse(eventOnlySource);
+  const eventOnlyBlock = E.blockOf(eventOnlyAst);
+  const eventOnlyStep = E.eccSteps(E.eccChart(eventOnlyBlock)).find((step) => step.name === 'idle');
+  const eventOnlyAction = eventOnlyStep.body.find((node) => node.type === 'EccAction');
+  assert.strictEqual(eventOnlyAction.algorithm, null);
+  const result = E.removeAt(eventOnlyBlock, eventOnlyAction.eventLines[0]);
+  assert.strictEqual(result.ok, true);
+  assert.ok(!eventOnlyStep.body.some((node) => node.type === 'EccAction'), 'an empty action is removed');
+  assert.ok(!text(eventOnlyAst).includes('FOR configured_event;'));
+  roundTrips(eventOnlyAst);
+});
+
 test('deleting a connection removes the line, or only one wire of a list', () => {
   const { ast, block } = load('holon-basic.hd');
   const multi = block.body.find((i) => i.type === 'Connect' && i.from === 'struct_variable' && i.to.length === 2);
@@ -128,6 +176,57 @@ test('deleting a connection removes the line, or only one wire of a list', () =>
   assert.strictEqual(E.removeAt(block, single.line).what, 'connection');
   assert.ok(!text(ast).includes('self.configured_event TO self.run'));
   assert.match(E.removeAt(block, 9999).error, /Select/);
+});
+
+test('Add action creates an algorithm-only action and output events can be added afterwards', () => {
+  const algorithmOnlySrc = ex('holon-basic.hd').replace(
+    /ACTION set_idle\n[\t ]*FOR configured_event;/,
+    'ACTION set_idle',
+  );
+  const ast = IL.parse(algorithmOnlySrc);
+  const block = E.blockOf(ast);
+  const idle = E.eccSteps(E.eccChart(block)).find((step) => step.name === 'idle');
+  const action = idle.body.find((node) => node.type === 'EccAction');
+  assert.strictEqual(action.algorithm, 'set_idle');
+  assert.deepStrictEqual(action.events, []);
+  const added = E.addEccActionEvent(block, action.line, 'configured_event');
+  assert.strictEqual(added.ok, true);
+  assert.strictEqual(added.event, 'configured_event');
+  assert.deepStrictEqual(action.events, ['configured_event']);
+  assert.match(text(ast), /ACTION set_idle\n\s+FOR configured_event;/);
+  assert.match(E.addEccActionEvent(block, action.line, 'configured_event').error, /already an output event/);
+  assert.match(E.addEccActionEvent(block, action.line, 'nope').error, /Unknown output event/);
+  assert.ok(E.addEccActionEvent(block, action.line, 'client_confirmed_event').ok);
+  assert.deepStrictEqual(action.events, ['configured_event', 'client_confirmed_event']);
+  roundTrips(ast);
+
+  const freshAst = IL.parse(ex('holon-basic.hd'));
+  const freshBlock = E.blockOf(freshAst);
+  const freshStep = E.eccSteps(E.eccChart(freshBlock)).find((step) => step.name === 'idle');
+  const created = E.eccAction(freshBlock, freshStep.line, 'set_run', '');
+  assert.strictEqual(created.ok, true);
+  assert.deepStrictEqual([created.node.algorithm, created.node.events], ['set_run', []]);
+  assert.match(text(freshAst), /ACTION set_run\n\s+END_ACTION;/);
+  roundTrips(freshAst);
+});
+
+test('single ECC output event helpers add and remove one emission', () => {
+  const src = ex('holon-basic.hd').replace(
+    /ACTION set_idle\n[\t ]*FOR configured_event;/,
+    'ACTION set_idle',
+  );
+  const ast = IL.parse(src);
+  const block = E.blockOf(ast);
+  const idle = E.eccSteps(E.eccChart(block)).find((step) => step.name === 'idle');
+  const action = idle.body.find((node) => node.type === 'EccAction');
+  assert.ok(E.addEccActionEvent(block, action.line, 'configured_event').ok);
+  assert.deepStrictEqual(action.events, ['configured_event']);
+  assert.strictEqual(E.removeEccActionEvent(block, action.line, 'configured_event').ok, true);
+  assert.deepStrictEqual(action.events, []);
+  assert.strictEqual(action.algorithm, 'set_idle');
+  assert.match(E.removeEccActionEvent(block, action.line, 'configured_event').error, /not an output event/);
+  assert.ok(E.addEccActionEvent(block, action.line, 'configured_event').ok);
+  roundTrips(ast);
 });
 
 test('renaming an event updates connections, ECC actions and transition conditions', () => {

@@ -52,7 +52,10 @@ assert.ok(rendered.out.includes(`data-line="${action.line}"`), 'ECC actions have
   const drawn = Holon.renderHolon(fresh, {}).out;
   const row = new RegExp(`data-line="${forLine}"><rect class="hd-ecc-action-hit"[^>]*/><text[^>]*>\\u2192 configured_event`);
   assert.ok(row.test(drawn), 'the event row selects the FOR line');
-  assert.strictEqual(E.findAt(fresh, forLine).node, idleAction, 'the FOR line resolves to its action');
+  const found = E.findAt(fresh, forLine);
+  assert.strictEqual(found.node, idleAction, 'the FOR line resolves to its action');
+  assert.strictEqual(found.eventIndex, 0, 'the event row identifies the single emission');
+  assert.strictEqual(found.event, 'configured_event');
   assert.ok(drawn.includes('class="hit hd-ecc-state-hit"'), 'a step is lit by its outline, not its box');
 }
 console.log('ECC graphical edit helpers passed');

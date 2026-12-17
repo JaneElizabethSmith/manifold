@@ -539,7 +539,7 @@
           items.push(
             { label: 'Step', group: 'Chart', click: '#eccAddStep', inputs: [text('eccStepName', 'step name'), { id: 'eccInitial', kind: 'check', label: 'initial' }] },
             { label: 'Transition', group: 'Chart', click: '#eccAddTransition', inputs: [sel('eccTarget', { label: 'to' }), text('eccCondition', 'condition')], needs: 'Select a step first.' },
-            { label: 'Action', group: 'Chart', click: '#eccAddAction', inputs: [text('eccAlgorithm', 'algorithm'), text('eccEvents', 'output events')], needs: 'Select a step first.' },
+            { label: 'Action', group: 'Chart', click: '#eccAddAction', inputs: [text('eccAlgorithm', 'algorithm')], needs: 'Select a step first.' },
           );
         }
       } else if (m === 'proj') {
@@ -646,9 +646,7 @@
       if (m === 'hd') {
         return common.concat([
           { label: 'Make state initial', click: '#eccMakeInitial' },
-          { label: 'Update state', click: '#eccUpdateStep', inputs: [text('eccStepName', 'name', { sync: true })] },
           { label: 'Update transition', click: '#eccUpdateTransition', inputs: [sel('eccTarget', { sync: true }), text('eccCondition', 'condition', { sync: true })] },
-          { label: 'Update action', click: '#eccUpdateAction', inputs: [text('eccAlgorithm', 'algorithm', { sync: true }), text('eccEvents', 'events', { sync: true })] },
           { label: 'Bundle as adapter', click: '#hdBundleCreate' },
           { label: 'Ungroup bundle', click: '#hdBundleUngroup' },
           adapterToggleItem(ed.hd && ed.hd.selectedWire ? ed.hd.selectedWire() : null),
@@ -1632,7 +1630,11 @@
     function fieldFor(word) {
       const m = mode();
       const rename = renameIds();
-      if (on(rename.button) && $(rename.input).value && word && word === $(rename.input).value) return rename;
+      // Double-clicking an ECC action's algorithm name opens its algorithm choices; the
+      // underlying algorithm variable is renamed in the variable table.
+      const hdActionMenu = m === 'hd' && on(FIELDS.eccAction.button);
+      if (!hdActionMenu && on(rename.button) && $(rename.input).value && word && word === $(rename.input).value)
+        return rename;
       if (m === 'ld' && on('ldSetJoin') && /^JOIN\b/.test(word)) return { menu: 'join' };
       if (m === 'sfc' && on('uact') && Array.from($('sq').options).some((o) => o.value === word || o.textContent.trim().split(/\s+/)[0] === word))
         return { menu: 'qualifier' };
@@ -1647,6 +1649,22 @@
       if (!ids) return false;
       if (ids.variants) return openVariants(x, y);
       if (ids.menu) return openChoice(ids.menu, x, y, word);
+      const field = { input: $(ids.input), button: $(ids.button) };
+      promptField = field;
+      prompt.value = field.input.value;
+      prompt.placeholder = ids.label;
+      prompt.title = ids.label;
+      prompt.style.left = Math.max(4, x - 20) + 'px';
+      prompt.style.top = Math.max(4, y - 14) + 'px';
+      prompt.hidden = false;
+      prompt.focus();
+      prompt.select();
+      return true;
+    }
+
+    /** Opens the rename field directly from a context-menu Rename chip. */
+    function openRenamePrompt(x, y) {
+      const ids = renameIds();
       const field = { input: $(ids.input), button: $(ids.button) };
       promptField = field;
       prompt.value = field.input.value;
@@ -1718,6 +1736,81 @@
       return out;
     }
 
+    /** The ECC action selected in the holon diagram, if the selection resolves to one. */
+    function selectedHdAction() {
+      const ast = ed.tryParse();
+      const block = ast && IEC.hdEdit && IEC.hdEdit.blockOf(ast);
+      const line = ed.sel && ed.sel.line;
+      const found = block && line ? IEC.hdEdit.findAt(block, line) : null;
+      if (!found || found.type !== 'ecc' || found.kind !== 'action') return null;
+      return {
+        line: found.node.line || line,
+        action: found.node,
+        eventIndex: Number.isInteger(found.eventIndex) ? found.eventIndex : null,
+      };
+    }
+
+    /** Adds one output event on an ECC action, applied on the chip click. */
+    function applyHdActionEvent(line, name) {
+      let failure = '';
+      const changed = ed.rewrite((ast) => {
+        const block = IEC.hdEdit && IEC.hdEdit.blockOf(ast);
+        const result = block
+          ? IEC.hdEdit.addEccActionEvent(block, line, name)
+          : { error: 'That ECC action is no longer there.' };
+        if (!result || result.error) {
+          failure = (result && result.error) || 'That ECC action is no longer there.';
+          return false;
+        }
+        return true;
+      });
+      if (!changed) {
+        if (failure) ed.note(failure);
+        return false;
+      }
+      if (ed.selection && typeof ed.selection.pick === 'function') ed.selection.pick(line);
+      ed.info(`Added output event ${name}`);
+      return true;
+    }
+
+    /** Declared output-event chips for an action: highlighted when emitted, click keeps/adds. */
+    function appendHdEventOptions(bar, target, declared) {
+      declared.forEach((name) => {
+        const active = target.action.events.indexOf(name) >= 0;
+        const b = make('button', 'ft-chip' + (active ? ' ft-on' : ''), name);
+        b.type = 'button';
+        b.title = active
+          ? `${name} is already an output event of this action`
+          : `Add ${name} to this action`;
+        b.addEventListener('click', () => {
+          closePop();
+          if (!active) applyHdActionEvent(target.line, name);
+        });
+        bar.appendChild(b);
+      });
+    }
+
+    /** Right-click picker for the output events that can still be added to an ECC action. */
+    function openHdAddEvent(x, y, target, available) {
+      showPop('context');
+      pop.classList.add('ft-context');
+      pop.innerHTML = '';
+      const bar = make('div', 'ft-ctxbar');
+      available.forEach((name) => {
+        const b = make('button', 'ft-chip', name);
+        b.type = 'button';
+        b.title = `Add FOR ${name}; to this action`;
+        b.addEventListener('click', () => {
+          closePop();
+          applyHdActionEvent(target.line, name);
+        });
+        bar.appendChild(b);
+      });
+      pop.appendChild(bar);
+      placeAt(x, y);
+      return true;
+    }
+
     /** Double-click on an ECC action: the algorithm to call, or (on an event name) the output events. */
     function openHdAction(x, y, word) {
       const { algorithms, events } = hdChoices();
@@ -1729,25 +1822,13 @@
         closePop();
         $('eccUpdateAction').click();
       };
-      if (events.includes(word)) {
-        const chosen = new Set(($('eccEvents').value || '').split(',').map((v) => v.trim()).filter(Boolean));
-        events.forEach((name) => {
-          const b = make('button', 'ft-chip', name);
-          b.type = 'button';
-          if (chosen.has(name)) b.classList.add('ft-on');
-          b.addEventListener('click', () => {
-            chosen.has(name) ? chosen.delete(name) : chosen.add(name);
-            b.classList.toggle('ft-on', chosen.has(name));
-          });
-          bar.appendChild(b);
-        });
-        const ok = make('button', 'ft-chip', 'Apply');
-        ok.type = 'button';
-        ok.addEventListener('click', () => {
-          setControl('eccEvents', Array.from(chosen).join(', '));
-          apply();
-        });
-        bar.appendChild(ok);
+      // Event rows are drawn as `→ event`; the drawn arrow is not part of the event name.
+      const rawWord = String(word || '').trim();
+      const eventWord = rawWord.replace(/^\u2192\s*/, '');
+      if (/^\u2192/.test(rawWord) || events.includes(eventWord)) {
+        const target = selectedHdAction();
+        if (target) appendHdEventOptions(bar, target, events);
+        else bar.appendChild(make('span', 'ft-empty', 'Select an ECC action first.'));
       } else {
         algorithms.forEach((name) => {
           const b = make('button', 'ft-chip', name);
@@ -2170,7 +2251,7 @@
       const pane = els.view.getBoundingClientRect();
       const x = box && box.width ? Math.max(box.left, pane.left) + 24 : pane.left + 48;
       const y = box && box.height ? Math.min(Math.max(box.top, pane.top) + 14, pane.bottom - 30) : pane.top + 48;
-      openPrompt(x, y, $(ids.input).value);
+      openRenamePrompt(x, y);
     });
 
     // ------------------------------------------------------------ context menu
@@ -2205,6 +2286,34 @@
         if (ed.hd && ed.hd.setPlacement && mode() === 'hd') ed.hd.setPlacement(x, y);
         openPalette();
       });
+      if (mode() === 'hd') {
+        const target = selectedHdAction();
+        if (target && target.eventIndex === null) {
+          // Right-clicking the action row: adding an event is its own command. Output-event
+          // selection itself lives in the double-click menu on the event row.
+          const declared = hdChoices().events;
+          const available = declared.filter((name) => target.action.events.indexOf(name) < 0);
+          chip(
+            'Add output event',
+            () => {
+              if (!declared.length) {
+                closePop();
+                return ed.note('Declare an EVENT_OUTPUT first to add output events to an action');
+              }
+              if (!available.length) {
+                closePop();
+                return ed.note('This action already emits every declared output event');
+              }
+              openHdAddEvent(x, y, target, available);
+            },
+            !declared.length
+              ? 'Declare an EVENT_OUTPUT first to add output events to an action'
+              : !available.length
+                ? 'This action already emits every declared output event'
+                : 'Add an output event to this action',
+          );
+        }
+      }
       if (mode() === 'ld') {
         // The ladder menu is kept short: just the elements that are added most often.
         const addShared = sharedInputs();
@@ -2229,8 +2338,7 @@
       if (on(field.button) && $(field.input).value)
         chip('Rename', () => {
           closePop();
-          const name = $(field.input).value;
-          openPrompt(x, y, name);
+          openRenamePrompt(x, y);
         });
       if ($('del') && !$('del').disabled) chip('Delete', () => (closePop(), $('del').click()));
       if (mode() === 'proj' && ed.proj && ed.proj.selection) {

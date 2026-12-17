@@ -567,7 +567,8 @@ END_BASIC;
 ```
 
 An ECC action runs an algorithm, emits output events after it, or both (`ACTION run`, `ACTION FOR done;`,
-`ACTION run FOR done; FOR also_done;`). Events are usable as booleans in a transition. See rule 19 in
+`ACTION run FOR done; FOR also_done;`). An action that emits output events without naming an algorithm is
+legal but produces a warning. Events are usable as booleans in a transition. See rule 19 in
 `readable_il.ebnf` for the rules and the execution model.
 
 ## Structured Text (ST)

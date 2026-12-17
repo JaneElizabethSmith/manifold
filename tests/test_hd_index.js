@@ -33,6 +33,37 @@ test('ECC toolbar follows SFC add/update conventions for each editable element',
 const ex = (f) => fs.readFileSync(path.join(__dirname, '..', 'examples', f), 'utf8');
 const fresh = () => createIndex(IL.parse);
 
+test('Add action asks only for the algorithm; output event chips apply on click without Apply', () => {
+  const toolbar = fs.readFileSync(path.join(__dirname, '..', 'js', 'editor', 'floating-toolbar.js'), 'utf8');
+  const hd = fs.readFileSync(path.join(__dirname, '..', 'js', 'editor', 'commands', 'hd.js'), 'utf8');
+  assert.match(
+    toolbar,
+    /\{ label: 'Action', group: 'Chart', click: '#eccAddAction', inputs: \[text\('eccAlgorithm', 'algorithm'\)\], needs: 'Select a step first\.' \}/,
+  );
+  assert.match(toolbar, /appendHdEventOptions/, 'the double-click event menu still lists event options');
+  assert.match(toolbar, /'Add output event'/, 'the action context menu has a separate Add output event option');
+  assert.match(toolbar, /openHdAddEvent/, 'Add output event opens the event choices');
+  assert.match(toolbar, /if \(target && target\.eventIndex === null\)/, 'right-clicking an event row does not list event options');
+  assert.doesNotMatch(toolbar, /target\.eventIndex !== null/, 'event-row right-click never shows direct option chips');
+  assert.match(toolbar, /if \(!active\) applyHdActionEvent\(target\.line, name\)/, 'choosing an already emitted option keeps it');
+  assert.doesNotMatch(toolbar, /removeEccActionEvent/, 'event option clicks never delete an emission');
+  assert.doesNotMatch(toolbar, /make\('button', 'ft-chip', 'Apply'\)/, 'event chips have no separate Apply button');
+  assert.match(hd, /hdEdit\.eccAction\(block, line, els\.eccAlgorithm\.value, ''\)/, 'Add action creates no events');
+});
+
+test('ECC steps use Rename while action names use the algorithm choice menu', () => {
+  const toolbar = fs.readFileSync(path.join(__dirname, '..', 'js', 'editor', 'floating-toolbar.js'), 'utf8');
+  const hd = fs.readFileSync(path.join(__dirname, '..', 'js', 'editor', 'commands', 'hd.js'), 'utf8');
+  assert.doesNotMatch(toolbar, /label: 'Update action', click: '#eccUpdateAction'/, 'the action Update form is removed');
+  assert.doesNotMatch(toolbar, /label: 'Update state'/, 'the state Update form is removed');
+  assert.match(toolbar, /const hdActionMenu = m === 'hd' && on\(FIELDS\.eccAction\.button\);/, 'double-clicking an action opens its algorithm menu first');
+  assert.match(toolbar, /if \(!hdActionMenu && on\(rename\.button\)/, 'the algorithm menu is not intercepted by rename');
+  assert.match(toolbar, /function openRenamePrompt/, 'step context Rename opens the simple rename prompt directly');
+  assert.match(hd, /const name = found\.kind === 'step' \? found\.node\.name : '';/, 'only ECC steps enable Rename');
+  assert.doesNotMatch(hd, /renameActionAlgorithm/, 'action algorithms are renamed in the variable table');
+  assert.match(hd, /hdEdit\.editEccStep\(block, line, els\.rn\.value, !!found\.node\.initial\)/, 'Rename updates ECC steps');
+});
+
 test('a block is found by its name after its file is read', () => {
   const i = fresh();
   assert.deepStrictEqual(i.update('a/basic.hd', ex('holon-basic.hd')), { ok: true, name: 'holon_basic', error: null });

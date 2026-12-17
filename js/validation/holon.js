@@ -88,6 +88,8 @@
               if (!names[t]) add('error', 'UNKNOWN_STEP', `the transition goes to ${t}, which is not a step of this ECC`, e.line);
             });
           if (e.type === 'EccAction') {
+            if (!e.algorithm)
+              add('warning', 'ECC_ACTION_NO_ALGORITHM', 'this ECC action has no algorithm', e.line);
             if (e.algorithm && !self.locals[e.algorithm])
               add('error', 'UNKNOWN_ALGORITHM', `the algorithm ${e.algorithm} is not declared in the VAR block`, e.line);
             e.events.forEach((ev) => {
