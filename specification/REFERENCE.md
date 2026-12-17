@@ -107,6 +107,55 @@ END_FUNCTION;
   `states` as call-local scratch variables; the runtime creates them for the call and discards them
   on return, so they are never retained between scans.
 
+### Copy helper
+
+`copy` is a pure built-in pass-through helper for FBD/LD bodies and diagrams. It needs no
+declaration and has no identity or memory of its own:
+
+```il
+copy(in := previous, out => out);
+copy(in := in, out => previous);
+```
+
+It simply copies the input value to the output target in the same scan and lowers directly to an
+assignment (`out <| previous`, `previous <| in`). Multiple `copy` calls are allowed; its only pins
+are `in` and `out`. Stateful behavior comes from the surrounding function block's persistent
+internal `VAR`s, not from `copy`.
+
+### Function blocks
+
+A custom `FUNCTION_BLOCK` also lives in its own wrapped source file. Its `VAR_INPUT` sections form
+the input pins, `VAR_OUTPUT` sections form the output pins, and internal `VAR` declarations are
+persistent per-instance state retained between scans:
+
+```il
+FUNCTION_BLOCK delay_real
+	VAR_INPUT
+		in : real;
+	END_VAR;
+	VAR_OUTPUT
+		out : real;
+	END_VAR;
+	VAR
+		previous : real;
+	END_VAR;
+	DIAGRAM delay
+		copy(in := previous, out => out);
+		copy(in := in, out => previous);
+	END_DIAGRAM;
+END_FUNCTION_BLOCK;
+```
+
+- Each `FUNCTION_BLOCK` source file lowers to its own standalone unit with `inputs`, `states`,
+  `outputs`, `operations`. Internal `VAR`s appear in the unit's `states` and are allocated separately
+  for every instance by the runtime.
+- A program declares an instance in its `VAR` section (`delay1 : delay_real;`); that declaration stays
+  in the program's `states` (`delay1:delay_real`). The runtime resolves the type to the standalone
+  function-block unit and allocates its per-instance internal state.
+- Calls use ordinary block pin wiring: `x |> delay1.in`, `y <| delay1.out`.
+- Body calls execute in source order, so `copy` assignments read old state before writing new state.
+- `copy` is the pure built-in pass-through helper; it does not create memory itself.
+
 ## Comments
 
 Line comments use `//` and extend to the end of the line. Block comments use `(* ... *)` and may span multiple lines, but they cannot be nested: a second `(*` before the matching `*)` is a parsing error. Both forms are preserved in the AST. The printer keeps line comments in their existing leading/trailing positions and moves block comments onto their own lines. A block comment written between tokens in an instruction is moved immediately before that instruction; a block comment before an `END_` keyword remains immediately before the closing keyword. Comments inside a named ST `LOOP` body remain part of its verbatim source text.

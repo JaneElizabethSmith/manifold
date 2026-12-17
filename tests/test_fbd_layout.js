@@ -38,6 +38,15 @@ function projectDeclarations(file) {
   const declarations = [];
   files.forEach((declPath) => {
     const parsed = IL.parse(fs.readFileSync(declPath, 'utf8'));
+    if (parsed.kind === 'FUNCTION_BLOCK' && parsed.name) {
+      declarations.push({
+        type: 'FunctionBlockDecl',
+        name: parsed.name,
+        blocks: parsed.items.filter((item) => item.type === 'VarBlock'),
+        line: parsed.line,
+      });
+      return;
+    }
     parsed.items.forEach((item) => {
       if (item.type === 'FunctionBlockDecl') declarations.push(item);
     });
@@ -990,6 +999,14 @@ test('renderProgram draws a direct function call with its project interface and 
   assert(svg.includes('data-out-pin="out" data-out-target="scaled"'), 'result target is drawn');
 });
 
+test('renderProgram draws the pure built-in copy helper without a declaration', () => {
+  const ast = IL.parse('VAR_INPUT\n\ta : real;\nEND_VAR;\nVAR_OUTPUT\n\ty : real;\nEND_VAR;\nDIAGRAM d\n\tcopy(in := a, out => y);\nEND_DIAGRAM;\n');
+  const svg = renderProgram(ast);
+  assert(svg.includes('data-blockname="copy"'));
+  assert(svg.includes('data-b="copy" data-p="in" data-d="i"'));
+  assert(svg.includes('data-b="copy" data-p="out" data-d="o"'));
+  assert(svg.includes('data-out-pin="out" data-out-target="y"'));
+});
 test('function-block example: every new block shows its pins', () => {
   const { svg } = draw('function-blocks.fbd');
   assert(!/NaN|undefined/.test(svg));

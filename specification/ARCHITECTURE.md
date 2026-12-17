@@ -310,14 +310,19 @@ Definitions are project objects, not inline pieces of another POU:
 `js/type-index.js` implements automatic project lookup. The workspace scans `.decl` files and all
 wrapped source files; `FUNCTION_BLOCK`/`FUNCTION` files are indexed under their wrapper name, with
 their `VAR_INPUT`/`VAR_OUTPUT`/`VAR_IN_OUT` sections forming the interface used by editors and
-renderers. `FunctionDecl` entries also keep the function's `returnType` and inspectable `body` for
-lowering. `.decl` files contribute custom types and interface-only blocks. `resolve(name)` is
+renderers. `FunctionDecl` entries keep the function's `returnType` and inspectable `body`, and
+source `FunctionBlockDecl` entries keep their inspectable `body` for lowering and statefulness
+inspection. `.decl` files contribute custom types and interface-only blocks. `resolve(name)` is
 case-insensitive and deterministic (first path in sorted order wins); duplicate declaration names are
 reported by `duplicates()` and noted by the workspace. The workspace supplies `ed.resolveType` and
 `ed.projectTypes`; the FBD/ladder editors, the variable table and `renderProgram` use these callbacks
 to find custom block interfaces, functions and custom types declared in other files.
 `ed.validateSource` tells the editor status line about inline declarations and function declaration
 rules in the active source file.
+
+`copy(in := value, out => target)` is a pure built-in pass-through helper recognized directly by the
+FBD/LD renderer and lowerer: it needs no declaration or call identity and lowers straight to an
+assignment (`target <| value`). Its only pins are `in` and `out`; it carries no state.
 
 Functions are resolved and called directly by name (no call-instance declaration). Their single
 result is exposed as the fixed `out` pin; diagram calls write `out => target` and ST/SFC text call
@@ -331,6 +336,17 @@ runtime/project loader resolves the first name to the function unit. Function-lo
 the function unit's `states` section and are call-scoped scratch variables discarded when the call
 returns; function callers get no generated state from the function. Function bodies are checked to
 contain no stateful blocks, function-block instances or recursive calls.
+
+Custom `FUNCTION_BLOCK` source files likewise lower to standalone units with the same
+`inputs`/`states`/`outputs`/`operations` shape; `lowerFunctionBlock` is exported and `lowerProgram`
+dispatches a FUNCTION_BLOCK wrapper to it. `VAR_INPUT`/`VAR_OUTPUT` fill inputs/outputs, while internal
+`VAR`s fill the unit's `states` and are persistent per instance. A program that declares
+`delay1 : delay_real` keeps `delay1:delay_real` in its state declarations and lowers calls as normal
+pin wiring (`x |> delay1.in`, `y <| delay1.out`); the runtime resolves the declared type to the
+function-block unit and allocates one copy of its internal state per instance. FBD body diagrams of a
+function block execute in source order, so `copy(in := previous, out => out)` is emitted before
+`copy(in := in, out => previous)`. The `copy` helper itself has no state and lowers directly to an
+assignment.
 
 The example files in `examples/` are stored in the wrapped form, and tests read them through
 `tests/example_files.js`, which unwraps them. Supporting declarations shared by examples live in

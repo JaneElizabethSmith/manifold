@@ -2,7 +2,17 @@ FUNCTION_BLOCK delay_real
 	VAR_INPUT
 		in : real;
 	END_VAR;
+
 	VAR_OUTPUT
 		out : real;
 	END_VAR;
+
+	VAR
+		previous : real;
+	END_VAR;
+
+	DIAGRAM delay
+		copy(in := previous, out => out);
+		copy(in := in, out => previous);
+	END_DIAGRAM;
 END_FUNCTION_BLOCK;

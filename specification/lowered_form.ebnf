@@ -115,6 +115,22 @@ pin_ref      = qualified_name , "." , identifier ;                    (* instanc
    everything after the split reads the block's output. Contacts and
    edges only read, so they may be repeated.
 
+   Copy helper: `copy(in := value, out => target)` is source-only sugar for a
+   plain assignment `target <| value`; it is not emitted as a block call and has
+   no runtime identity or state.
+
+   Function blocks: every FUNCTION_BLOCK source file lowers to its own
+   standalone unit using this same four-section shape (no definitions are
+   embedded in a program unit). VAR_INPUT sections become inputs, VAR_OUTPUT
+   sections become outputs, and internal VAR declarations become states that
+   persist per instance. A program instance declaration stays in program
+   states as `instance:block_type`; the runtime resolves the type to the
+   function-block unit and allocates its internal states per instance.
+   FBD/LD calls stay ordinary pin wiring (`value |> instance.pin`,
+   `target <| instance.out`). Body calls execute in source order; the pure
+   copy helper `copy(in := value, out => target)` lowers to
+   `target <| value` and has no runtime identity or state.
+
    Functions: every FUNCTION source file lowers to its own standalone unit
    using this same four-section shape (there is no functions field inside a
    program unit). Its outputs list declares the single result variable named

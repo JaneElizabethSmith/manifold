@@ -30,6 +30,7 @@
 
   const LIB = {
     add: P2,
+    copy: P1,
     sub: P2,
     mul: P2,
     div: P2,

@@ -693,6 +693,49 @@ END_FUNCTION;
   );
 });
 
+test('copy lowers directly to assignment without a block or call identity', () => {
+  const caller = `VAR_INPUT
+	a : real;
+END_VAR;
+VAR_OUTPUT
+	y : real;
+END_VAR;
+DIAGRAM d
+	copy(in := a, out => y);
+	copy(in := 2.0, out => y);
+END_DIAGRAM;
+`;
+  assert.strictEqual(
+    compiler.lowerProgram(IL.parse(caller)),
+    '{\ninputs: [a:real],\noutputs: [y:real],\noperations: [\ny <| a\ny <| 2.0\n]\n}\n',
+  );
+  const fn = `FUNCTION pass_through : real
+	VAR_INPUT
+		x : real;
+	END_VAR;
+	DIAGRAM d
+		copy(in := x, out => pass_through);
+	END_DIAGRAM;
+END_FUNCTION;
+`;
+  assert.strictEqual(
+    compiler.lowerProgram(IL.parse(fn)),
+    '{\ninputs: [x:real],\noutputs: [pass_through:real],\noperations: [\npass_through <| x\n]\n}\n',
+  );
+});
+
+test('copy validates its fixed in/out pins', () => {
+  const bad = (text, pattern) =>
+    assert.throws(
+      () => compiler.lowerProgram(IL.parse(`DIAGRAM d\n\t${text}\nEND_DIAGRAM;\n`)),
+      (e) => e instanceof compiler.LowerError && pattern.test(e.message),
+    );
+  bad('copy(in := a);', /needs out => target/);
+  bad('copy(out := a);', /no input pin 'out'/);
+  bad('copy(in := a, extra := b, out => y);', /only one input/);
+  bad('copy(in := a, foo => y);', /no output pin 'foo'/);
+});
+
 test('inline TYPE and FUNCTION_BLOCK declarations are rejected', () => {
   assert.throws(
     () => lowerText('TYPE local_t : int; END_TYPE;\nRUNG r\n\tXIC a;\n\tOTE y;\nEND_RUNG;\n'),
@@ -702,9 +745,46 @@ test('inline TYPE and FUNCTION_BLOCK declarations are rejected', () => {
     () => lowerText('FUNCTION_BLOCK local_fb\n\tVAR_INPUT\n\t\tx : bool;\n\tEND_VAR;\nEND_FUNCTION_BLOCK;\nRUNG r\n\tXIC a;\n\tOTE y;\nEND_RUNG;\n'),
     (e) => e instanceof compiler.LowerError && /must live in a \.decl file/.test(e.message),
   );
-  assert.throws(
-    () => lowerText('FUNCTION_BLOCK reusable\nEND_FUNCTION_BLOCK;\n'),
-    (e) => e instanceof compiler.LowerError && /reusable units, not runnable PROGRAM/.test(e.message),
+});
+
+test('delay-real.fbd lowers to a standalone function-block unit', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'examples', 'helpers', 'delay-real.fbd'), 'utf8');
+  const ast = IL.parse(source);
+  assert.strictEqual(
+    compiler.lowerFunctionBlock(ast),
+    '{\ninputs: [in:real],\nstates: [previous:real],\noutputs: [out:real],\noperations: [\nout <| previous\nprevious <| in\n]\n}\n',
+  );
+  assert.strictEqual(compiler.lowerProgram(ast), compiler.lowerFunctionBlock(ast));
+});
+
+test('a program calls a custom function block through its instance pins and type declaration', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'examples', 'helpers', 'delay-real.fbd'), 'utf8');
+  const fbAst = IL.parse(source);
+  const declaration = {
+    type: 'FunctionBlockDecl',
+    name: fbAst.name,
+    blocks: fbAst.items.filter((item) => item.type === 'VarBlock'),
+    body: fbAst.items,
+  };
+  const caller = `VAR_INPUT
+	x : real;
+END_VAR;
+VAR_OUTPUT
+	y : real;
+END_VAR;
+VAR
+	delay1 : delay_real;
+END_VAR;
+DIAGRAM d
+	delay1(in := x, out => y);
+END_DIAGRAM;
+`;
+  const lowered = compiler.lowerProgram(IL.parse(caller), {
+    resolveType: (name) => (name.toLowerCase() === 'delay_real' ? declaration : null),
+  });
+  assert.strictEqual(
+    lowered,
+    '{\ninputs: [x:real],\nstates: [delay1:delay_real],\noutputs: [y:real],\noperations: [\nx |> delay1.in\ny <| delay1.out\n]\n}\n',
   );
 });
 

@@ -34,6 +34,7 @@ assert.deepStrictEqual(project.update('examples/helpers/delay-real.fbd', fbBody,
 });
 const delay = project.resolve('DELAY_REAL');
 assert.strictEqual(delay.type, 'FunctionBlockDecl');
+assert.strictEqual(Array.isArray(delay.body), true, 'inspectable function-block body is kept for lowering');
 assert.deepStrictEqual(delay.blocks.map((block) => [block.kind, block.vars.map((v) => v.name)]), [
   ['VAR_INPUT', ['in']],
   ['VAR_OUTPUT', ['out']],

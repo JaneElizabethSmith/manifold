@@ -78,6 +78,24 @@
       }
       if (it.type === 'FunctionBlockDecl') addCustomType(it);
     });
+    const considerCopyCall = (name) => {
+      if (name === 'copy' && !types[name]) types[name] = 'copy';
+    };
+    const visitCopyLadder = (list) =>
+      (list || []).forEach((element) => {
+        if (!element) return;
+        if (element.type === 'FunCall') considerCopyCall(element.instance);
+        else if (element.type === 'FbCall') considerCopyCall(element.name);
+        if (element.body) visitCopyLadder(element.body);
+        if (element.branches) element.branches.forEach((branch) => visitCopyLadder(branch.body));
+      });
+    ast.items.forEach((item) => {
+      if (item.type === 'Diagram') {
+        (item.body || []).forEach((statement) => {
+          if (statement.type === 'FbCall') considerCopyCall(statement.name);
+        });
+      } else if (item.type === 'Rung') visitCopyLadder(item.body);
+    });
     // Automatic project lookup: custom block/function interfaces may be declared in another file.
     if (opts && typeof opts.resolveType === 'function') {
       Object.keys(types).forEach((name) => {

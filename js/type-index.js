@@ -23,7 +23,13 @@
 
     function sourceDefinition(kind, name, ast, line, returnType) {
       if (kind === 'FUNCTION_BLOCK')
-        return { type: 'FunctionBlockDecl', name, blocks: interfaceBlocks(ast), line: line || (ast && ast.line) };
+        return {
+          type: 'FunctionBlockDecl',
+          name,
+          blocks: interfaceBlocks(ast),
+          body: (ast && Array.isArray(ast.items) ? ast.items : []).slice(),
+          line: line || (ast && ast.line),
+        };
       if (kind === 'FUNCTION')
         return {
           type: 'FunctionDecl',

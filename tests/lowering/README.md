@@ -62,6 +62,15 @@ For each one:
     pin on the left (for example `t_on.PT <| T#2s`).
   Bare `|>` is source sugar and is never emitted.
 - `NMI`...`NMO` fold into one expression; there are no accumulator temporaries.
+- The pure `copy(in := value, out => target)` helper lowers directly to
+  `target <| value`; it is source sugar for an assignment and has no runtime
+  block identity or state. Multiple copy calls are allowed.
+- Every FUNCTION_BLOCK source file lowers to its own standalone unit with the
+  same four sections: `VAR_INPUT` -> `inputs`, `VAR_OUTPUT` -> `outputs`, and
+  internal `VAR` -> per-instance persistent `states`. Program instance
+  declarations stay in program `states` as `instance:block_type`, and calls use
+  ordinary pin wiring (`value |> instance.pin`, `target <| instance.out`).
+  Function-block body calls execute in source order.
 - Every FUNCTION source file lowers to its own standalone unit with the same
   four sections; a PROGRAM unit does not embed function definitions. FBD/LD
   function calls lower as pin wiring with a generated dotted call namespace:
