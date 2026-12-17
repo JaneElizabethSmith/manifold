@@ -873,7 +873,9 @@
       (ast.items || []).filter((item) => item.type === 'VarBlock').forEach((section) => {
         (section.vars || []).forEach((variable) => { types[variable.name] = variable.typeRef; });
       });
-      const result = fbdRenderer.autoArrangeFbd(diagram, types);
+      const result = fbdRenderer.autoArrangeFbd(diagram, types, {
+        resolveType: typeof ed.resolveType === 'function' ? ed.resolveType : null,
+      });
       if (!result || !Object.keys(result.positions || {}).length)
         return ed.note('There are no function blocks to arrange in this diagram');
 

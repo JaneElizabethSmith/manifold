@@ -34,9 +34,10 @@
  * blocks and FUN calls, SFC and ST.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory();
-  else (root.IEC = root.IEC || {}).compiler = factory();
-})(typeof self !== 'undefined' ? self : this, function () {
+  if (typeof module === 'object' && module.exports)
+    module.exports = factory(require('../statefulness.js'));
+  else (root.IEC = root.IEC || {}).compiler = factory(root.IEC.statefulness);
+})(typeof self !== 'undefined' ? self : this, function (statefulness) {
   'use strict';
 
   class LowerError extends Error {
@@ -335,20 +336,52 @@
     RS: blockPins(['S', 'R1'], ['Q1'], 'S', 'Q1'),
   };
 
-  // Built-in FBD logic blocks. They have no implicit rung feed or value pin;
-  // every used pin is wired explicitly in the call.
+  // Built-in FBD blocks. They have no implicit rung feed or value pin;
+  // every used pin is wired explicitly in the call. Typed families share pins
+  // by their base name; conversions use the `_to_` pattern.
+  const FBD_P1 = { inputs: ['in'], outputs: ['out'] };
+  const FBD_P2 = { inputs: ['in1', 'in2'], outputs: ['out'] };
   const FBD_BLOCKS = {
-    OR: { inputs: ['in1', 'in2'], outputs: ['out'] },
+    add: FBD_P2,
+    sub: FBD_P2,
+    mul: FBD_P2,
+    div: FBD_P2,
+    mod: FBD_P2,
+    min: FBD_P2,
+    max: FBD_P2,
+    and: FBD_P2,
+    or: FBD_P2,
+    xor: FBD_P2,
+    nand: FBD_P2,
+    nor: FBD_P2,
+    xnor: FBD_P2,
+    imply: FBD_P2,
+    nimply: FBD_P2,
+    not: FBD_P1,
+    neg: FBD_P1,
+    abs: FBD_P1,
+    gt: FBD_P2,
+    ge: FBD_P2,
+    lt: FBD_P2,
+    le: FBD_P2,
+    eq: FBD_P2,
+    ne: FBD_P2,
+    sel: { inputs: ['g', 'in0', 'in1'], outputs: ['out'] },
+    limit: { inputs: ['in', 'min', 'max'], outputs: ['out'] },
+    copy: FBD_P1,
   };
 
   function fbdBlockSpec(typeName, line, options) {
-    const key = String(typeName).trim().toUpperCase();
-    if (FBD_BLOCKS[key]) return FBD_BLOCKS[key];
+    const raw = String(typeName).trim();
+    const key = raw.toUpperCase();
+    if (/^[a-z]+_to_[a-z]+$/i.test(raw)) return FBD_P1;
+    const base = baseBlockType(raw);
+    if (FBD_BLOCKS[base]) return FBD_BLOCKS[base];
     const spec = BLOCK_OPS[key];
     if (spec) return { inputs: spec.inputs, outputs: spec.outputs };
     const resolve = options && (options.resolveType || options.resolveFunction || options.resolvePou);
     if (typeof resolve === 'function') {
-      const declaration = resolve(typeName);
+      const declaration = resolve(raw);
       if (declaration && declaration.type === 'FunctionBlockDecl') {
         const inputs = [];
         const outputs = [];
@@ -979,7 +1012,7 @@
   // one assignment per wired output. Calls are emitted in dependency order:
   // a call that consumes another call's output comes after it, and calls that
   // do not depend on each other keep their text order.
-  function fbdCallsInOrder(calls, diagram, isFunctionCall) {
+  function fbdCallsInOrder(calls, diagram, isFunctionCall, isStatefulCall) {
     const byName = new Map();
     calls.forEach((call, index) => {
       if (byName.has(call.name) && !(isFunctionCall && isFunctionCall(call.name)))
@@ -991,19 +1024,57 @@
     });
 
     const deps = calls.map(() => new Set());
-    const dependents = calls.map(() => []);
     const sourcePin = /^([A-Za-z_][A-Za-z0-9_]*)\.([A-Za-z_][A-Za-z0-9_]*)$/;
     calls.forEach((call, i) => {
       for (const arg of call.args || []) {
         const match = sourcePin.exec(String(arg.value).trim());
         if (!match || !byName.has(match[1])) continue;
-        const j = byName.get(match[1]);
-        if (deps[i].has(j)) continue;
-        deps[i].add(j);
-        dependents[j].push(i);
+        deps[i].add(byName.get(match[1]));
       }
     });
 
+    // Mirror the renderer: start the loop-breaking DFS at stateful blocks so
+    // their outgoing wire is the one read from the previous scan.
+    const stateful = calls.map((call) =>
+      !!(isStatefulCall && isStatefulCall(call)),
+    );
+    const state = new Array(calls.length).fill(0); // 1 on DFS path, 2 finished
+    const backDeps = new Map();
+    const backEdges = [];
+    const visit = (i) => {
+      state[i] = 1;
+      Array.from(deps[i])
+        .sort((a, b) => a - b)
+        .forEach((j) => {
+          if (state[j] === 1) {
+            backEdges.push({ from: j, to: i });
+            if (!backDeps.has(i)) backDeps.set(i, new Set());
+            backDeps.get(i).add(j);
+          } else if (!state[j]) {
+            visit(j);
+          }
+        });
+      state[i] = 2;
+    };
+    for (let i = 0; i < calls.length; i++) if (stateful[i] && !state[i]) visit(i);
+    for (let i = 0; i < calls.length; i++) if (!stateful[i] && !state[i]) visit(i);
+
+    for (const edge of backEdges) {
+      if (stateful[edge.from]) continue;
+      const source = calls[edge.from];
+      throw new LowerError(
+        "diagram '" +
+          diagram.name +
+          "' has a feedback loop through '" +
+          source.name +
+          "' without an inspectable stateful block",
+        source.line || diagram.line,
+      );
+    }
+    backDeps.forEach((set, i) => set.forEach((j) => deps[i].delete(j)));
+
+    const dependents = calls.map(() => []);
+    deps.forEach((set, i) => set.forEach((j) => dependents[j].push(i)));
     const indegree = deps.map((set) => set.size);
     const used = new Set();
     const ordered = [];
@@ -1017,7 +1088,7 @@
       }
       if (next < 0)
         throw new LowerError(
-          "diagram '" + diagram.name + "' has a feedback loop that is not supported by this compiler version",
+          "diagram '" + diagram.name + "' has a feedback loop without an inspectable stateful block",
           diagram.line,
         );
       used.add(next);
@@ -1064,10 +1135,16 @@
     const ops = [];
     const options = ctx && ctx.options;
     const isFunctionCall = (name) => name === 'copy' || !!resolveFunctionDefinition(name, options);
+    const isStatefulCall = (call) => {
+      if (call.name === 'copy') return false;
+      const decl = declared.get(call.name);
+      if (!decl) return false;
+      return statefulness.isStatefulType(decl.type, options);
+    };
     const orderedCalls =
       ctx && ctx.diagramSourceOrder
         ? calls
-        : fbdCallsInOrder(calls, diagram, isFunctionCall);
+        : fbdCallsInOrder(calls, diagram, isFunctionCall, isStatefulCall);
     for (const call of orderedCalls) {
       if (call.name === 'copy' && !declared.has(call.name)) {
         ops.push(...lowerCopyCall(call).ops);

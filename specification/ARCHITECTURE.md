@@ -348,6 +348,15 @@ function block execute in source order, so `copy(in := previous, out => out)` is
 `copy(in := in, out => previous)`. The `copy` helper itself has no state and lowers directly to an
 assignment.
 
+`js/statefulness.js` is the shared inspection used by both the lowerer and the FBD renderer. Built-in
+timers, counters, triggers and bistables are known stateful. A custom block is stateful when its
+inspectable body declares internal `VAR`s or calls another inspectable stateful block; interface-only
+`.decl` blocks have no body and remain opaque. In FBD lowering, dependency cycles are broken at an
+inspectable stateful block's outgoing wire (read from the previous scan), matching the renderer's
+feedback-edge choice; a cycle whose broken edge would come from a stateless or opaque block is
+rejected with a `LowerError`. FBD lowering also recognizes the typed built-in families (`add_T`,
+`and`, `not`, `sel_T`, `limit_T`, comparisons, conversions) by pin shape.
+
 The example files in `examples/` are stored in the wrapped form, and tests read them through
 `tests/example_files.js`, which unwraps them. Supporting declarations shared by examples live in
 `examples/helpers/`: `delay-real.fbd` (a `FUNCTION_BLOCK`), `pid-user.decl`,

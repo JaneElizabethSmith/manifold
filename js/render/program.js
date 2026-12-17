@@ -46,6 +46,16 @@
     const blocks = [];
     const types = {}; // variable name -> type name, for the FBD/LD renderers
     const customTypes = {}; // user FB type name -> interface pins
+    const localDeclarations = new Map();
+    ast.items.forEach((it) => {
+      if (it && (it.type === 'FunctionBlockDecl' || it.type === 'FunctionDecl') && it.name)
+        localDeclarations.set(String(it.name).toLowerCase(), it);
+    });
+    const resolveType = (name) => {
+      const key = String(name || '').trim().toLowerCase();
+      if (localDeclarations.has(key)) return localDeclarations.get(key);
+      return opts && typeof opts.resolveType === 'function' ? opts.resolveType(name) : null;
+    };
     const variables = { input: [], output: [] }; // FBD side-column declarations
     const addCustomType = (decl, alias) => {
       if (!decl || (decl.type !== 'FunctionBlockDecl' && decl.type !== 'FunctionDecl')) return;
@@ -147,7 +157,11 @@
           joins: it.body.filter((n) => n.type === 'JoinTransition'),
         });
       } else if (it.type === 'Diagram') {
-        const fbdOpts = Object.assign({}, opts, { variables, wireJumps: jumpsFor(opts, it.name) });
+        const fbdOpts = Object.assign({}, opts, {
+          variables,
+          resolveType,
+          wireJumps: jumpsFor(opts, it.name),
+        });
         blocks.push({ kind: 'diagram', node: it, layout: fbd.layoutFbd(it, types, fbdOpts) });
       } else if (it.type === 'Loop') {
         blocks.push({ kind: 'loop', node: it });

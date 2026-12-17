@@ -155,6 +155,12 @@ END_FUNCTION_BLOCK;
 - Calls use ordinary block pin wiring: `x |> delay1.in`, `y <| delay1.out`.
 - Body calls execute in source order, so `copy` assignments read old state before writing new state.
 - `copy` is the pure built-in pass-through helper; it does not create memory itself.
+- Statefulness is inspected from the inspectable body, not from an annotation. Built-in timers,
+  counters, triggers and bistables are known stateful; a custom `FUNCTION_BLOCK` is directly stateful
+  when its body declares internal `VAR`s and transitively stateful when it calls another inspectable
+  stateful block. Interface-only declarations in `.decl` files are opaque and cannot break a loop.
+- A feedback loop is legal only through an inspectable stateful block: its outgoing wire is read
+  from the previous scan. A loop through only stateless or opaque blocks is rejected by the compiler.
 
 ## Comments
 
@@ -408,7 +414,7 @@ controller1.gain <| 2.5
 - `rto` has no reset pin: like the Rockwell instruction it is cleared by `RES` (ladder). `rtor` is the same timer with the reset pin `R`. The Rockwell `EnableIn`/`EnableOut`, `EN` and `TT` pins are not modelled: `EN` is `IN`, and `TT` is `IN` while `Q` is false.
 - Pin names are case sensitive: `PT`, not `pt`.
 - `real_to_int`: rounds to the nearest whole number, and `x.5` goes to the nearest even number (as Rockwell documents).
-- Error and delay behavior are not built-in blocks. Declare the required `FUNCTION_BLOCK` interface in the script, then instantiate it as a user-defined type. The `delay_real` example above is treated as stateful by the editor: its output reads the previous scan's input. Any initial-state behavior belongs in the user-defined block implementation.
+- Error and delay behavior are not built-in blocks. Declare and implement a user-defined `FUNCTION_BLOCK` (see `examples/helpers/delay-real.fbd`), then instantiate it as a user-defined type. `delay_real` is inspected as stateful because its body declares internal `VAR previous` and reads it before updating it. Any initial-state behavior belongs in the user-defined block implementation.
 - `and`, `or`: two inputs. Chain blocks for more.
 - Your own blocks: see [TODO.md](../TODO.md) (FBD-4, TR-5).
 

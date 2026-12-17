@@ -43,6 +43,7 @@ function projectDeclarations(file) {
         type: 'FunctionBlockDecl',
         name: parsed.name,
         blocks: parsed.items.filter((item) => item.type === 'VarBlock'),
+        body: parsed.items.slice(),
         line: parsed.line,
       });
       return;
@@ -74,11 +75,22 @@ function load(file) {
     customTypes[item.name] = pins;
   });
   block.setCustomTypes(customTypes);
-  return { ast, types, diagram: ast.items.find((i) => i.type === 'Diagram') };
+  const resolveType = (name) => {
+    const key = String(name || '').trim().toLowerCase();
+    return (
+      ast.items.find(
+        (item) =>
+          item &&
+          (item.type === 'FunctionBlockDecl' || item.type === 'FunctionDecl') &&
+          String(item.name || '').toLowerCase() === key,
+      ) || null
+    );
+  };
+  return { ast, types, resolveType, diagram: ast.items.find((i) => i.type === 'Diagram') };
 }
 function draw(file) {
-  const { diagram, types } = load(file);
-  const f = layoutFbd(diagram, types);
+  const { diagram, types, resolveType } = load(file);
+  const f = layoutFbd(diagram, types, { resolveType });
   return { f, svg: f.draw(0, 0) };
 }
 // First <text> whose content is exactly `label` (optionally with a class filter).
@@ -786,8 +798,8 @@ test('Auto-arrange reorders same-layer blocks to reduce crossed dependency wires
 });
 
 test('Auto-arrange keeps feedback dependencies in the forward layers', () => {
-  const { diagram, types } = load('feedback-state.fbd');
-  const result = autoArrangeFbd(diagram, types);
+  const { diagram, types, resolveType } = load('feedback-state.fbd');
+  const result = autoArrangeFbd(diagram, types, { resolveType });
   assert.deepStrictEqual(result.layers, [['sum1'], ['limit1'], ['delay1']]);
   assert(result.positions.sum1.x < result.positions.limit1.x);
   assert(result.positions.limit1.x < result.positions.delay1.x);

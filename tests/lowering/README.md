@@ -145,11 +145,14 @@ Comparison: `EQ`, `NEQ`, `GRT`, `GEQ`, `LES`, `LEQ`.
 Blocks: timers (`TON`, `TOF`, `TP`, `RTO`, `TONR`, `TOFR`, `RTOR`), counters
 (`CTU`, `CTD`, `CTUD`), triggers (`R_TRIG`, `F_TRIG`), bistables (`SR`, `RS`),
 and `SCOPE` on their pins.
-FBD: `DIAGRAM`/`FbCall` with direct pin wiring and the built-in `or` block;
-the built-in timer, counter, trigger and bistable pin sets are shared with LD.
+FBD: `DIAGRAM`/`FbCall` with direct pin wiring, typed built-in math, logic,
+comparison, select, limit and conversion blocks, the pure `copy` helper, the
+built-in timer, counter, trigger and bistable pin sets shared with LD, direct
+function calls, and user-defined function-block instance calls. Dependency
+cycles are allowed only through an inspectable stateful block.
 
-User-defined function blocks, `FUN` calls and direction-dependent `SCOPE`
-classification for user-defined types are not supported yet.
+Direction-dependent `SCOPE` classification for user-defined types and body
+lowering for SFC/ST are not supported yet.
 
 Everything else raises `LowerError` with "not supported by this compiler
 version" rather than producing a guessed result.

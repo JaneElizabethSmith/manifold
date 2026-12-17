@@ -8,35 +8,25 @@
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports)
-    module.exports = factory(require('./svg.js'), require('./block.js'), require('./fbd-layout.js'));
-  else (root.IEC = root.IEC || {}).fbd = factory(root.IEC.svg, root.IEC.block, root.IEC.fbdLayout);
-})(typeof self !== 'undefined' ? self : this, function (svg, block, layoutMeta) {
+    module.exports = factory(
+      require('./svg.js'),
+      require('./block.js'),
+      require('./fbd-layout.js'),
+      require('../statefulness.js'),
+    );
+  else
+    (root.IEC = root.IEC || {}).fbd = factory(
+      root.IEC.svg,
+      root.IEC.block,
+      root.IEC.fbdLayout,
+      root.IEC.statefulness,
+    );
+})(typeof self !== 'undefined' ? self : this, function (svg, block, layoutMeta, statefulness) {
   'use strict';
 
   const { CHAR_W, line, txt, hit, rect, esc } = svg;
   const escAttr = (value) => String(value).replace(/&/g, '&amp;').replace(/\"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const { baseType, pinsOf, PIN_PITCH, PIN_TOP, sizeOf, drawBlock } = block;
-
-  // Blocks that keep state between scans. A wire out of one of them reads the
-  // previous scan, so that wire is the one to break a feedback loop.
-  const STATEFUL = {
-    // The delay_* example type is user-defined; keep its previous-scan wire semantics.
-    delay: 1,
-    ton: 1,
-    tof: 1,
-    tp: 1,
-    rto: 1,
-    tonr: 1,
-    tofr: 1,
-    rtor: 1,
-    ctu: 1,
-    ctd: 1,
-    ctud: 1,
-    r_trig: 1,
-    f_trig: 1,
-    sr: 1,
-    rs: 1,
-  };
+  const { pinsOf, PIN_PITCH, PIN_TOP, sizeOf, drawBlock } = block;
 
   // ---------- geometry ----------
 
@@ -144,7 +134,7 @@
   }
 
   /** Marks the edges that close a loop (`e.back = true`); they are drawn as "previous scan" wires. */
-  function markFeedbackEdges(blocks, edges) {
+  function markFeedbackEdges(blocks, edges, opts) {
     const state = {}; // block name -> 1 while on the DFS path, 2 when finished
     const visit = (b) => {
       state[b.n] = 1;
@@ -155,7 +145,7 @@
       });
       state[b.n] = 2;
     };
-    const keepsState = (b) => !!STATEFUL[baseType(b.type)];
+    const keepsState = (b) => statefulness.isStatefulType(b.type, opts);
     // Starting from the stateful blocks makes their outgoing wires the ones that become "back" wires.
     blocks
       .filter(keepsState)
@@ -303,7 +293,7 @@
     const sourceOf = makeSourceOf(byName);
     resolvePins(blocks, assigns, types || {}, sourceOf);
     const edges = buildEdges(blocks, sourceOf);
-    markFeedbackEdges(blocks, edges);
+    markFeedbackEdges(blocks, edges, opts);
     const layers = optimizeLayerOrder(assignLayers(blocks, edges), edges, opts && opts.passes);
     const { H } = placeBlocks(blocks, layers, edges, sourceOf);
 
@@ -1235,7 +1225,7 @@
     const sourceOf = makeSourceOf(byName);
     resolvePins(blocks, assigns, types, sourceOf);
     const edges = buildEdges(blocks, sourceOf);
-    markFeedbackEdges(blocks, edges);
+    markFeedbackEdges(blocks, edges, options);
     const layers = assignLayers(blocks, edges);
     const { H: lockedH, right: lockedRight, layerRight } = placeBlocks(blocks, layers, edges, sourceOf);
 

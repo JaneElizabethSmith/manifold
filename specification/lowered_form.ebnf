@@ -194,7 +194,11 @@ pin_ref      = qualified_name , "." , identifier ;                    (* instanc
      SR b             -> (value |> b.S1)                  value of the expression = b.Q1
      RS b             -> (value |> b.S)                   value of the expression = b.Q1
 
-   FBD lowering: one wire per pin, ordered by the connections.
+   FBD lowering: one wire per pin, ordered by the connections. A dependency
+   cycle is legal only when an inspectable stateful block (a known stateful
+   built-in or a custom FUNCTION_BLOCK whose inspectable body declares internal
+   VARs or transitively calls a stateful block) can break it; interface-only
+   .decl blocks are opaque and cannot break loops.
      block( in1 := a, in2 := b );    -> (a |> block.in1), (b |> block.in2)
      block( kp := 2.5 );             -> block.kp <| 2.5      (literal on a pin)
      y := block.out;                 -> y <| block.out

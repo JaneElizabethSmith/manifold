@@ -13,6 +13,7 @@ const fs = require('fs');
 const path = require('path');
 const IL = require('../js/il.js');
 const compiler = require('../js/compiler/lower.js');
+const statefulness = require('../js/statefulness.js');
 const { readExample } = require('./example_files.js');
 
 let passed = 0;
@@ -785,6 +786,186 @@ END_DIAGRAM;
   assert.strictEqual(
     lowered,
     '{\ninputs: [x:real],\nstates: [delay1:delay_real],\noutputs: [y:real],\noperations: [\nx |> delay1.in\ny <| delay1.out\n]\n}\n',
+  );
+});
+
+function functionBlockScope(fbText) {
+  const ast = IL.parse(fbText);
+  const decl = {
+    type: 'FunctionBlockDecl',
+    name: ast.name,
+    blocks: ast.items.filter((item) => item.type === 'VarBlock'),
+    body: ast.items.slice(),
+  };
+  return (name) => (String(name).toLowerCase() === decl.name.toLowerCase() ? decl : null);
+}
+
+function scopeOf(...resolvers) {
+  return (name) => {
+    for (const resolve of resolvers) {
+      const found = resolve(name);
+      if (found) return found;
+    }
+    return null;
+  };
+}
+
+test('statefulness inspection recognizes internal VAR and transitive custom block calls', () => {
+  const delay = functionBlockScope(`FUNCTION_BLOCK delay_real
+	VAR_INPUT
+		in : real;
+	END_VAR;
+	VAR_OUTPUT
+		out : real;
+	END_VAR;
+	VAR
+		previous : real;
+	END_VAR;
+	DIAGRAM delay
+		copy(in := previous, out => out);
+		copy(in := in, out => previous);
+	END_DIAGRAM;
+END_FUNCTION_BLOCK;
+`);
+  assert.strictEqual(statefulness.isStatefulType('delay_real', { resolveType: delay }), true);
+  assert.strictEqual(statefulness.isStatefulType('DELAY_REAL', { resolveType: delay }), true);
+  const outer = functionBlockScope(`FUNCTION_BLOCK outer
+	VAR_OUTPUT
+		inner1 : delay_real;
+	END_VAR;
+	DIAGRAM run
+		inner1(in := x, out => y);
+	END_DIAGRAM;
+END_FUNCTION_BLOCK;
+`);
+  assert.strictEqual(
+    statefulness.isStatefulType('outer', { resolveType: scopeOf(outer, delay) }),
+    true,
+    'a function block calling another inspectable stateful block is stateful',
+  );
+});
+
+test('stateless inspectable blocks and interface-only declarations do not break loops', () => {
+  const pass = functionBlockScope(`FUNCTION_BLOCK pass_fb
+	VAR_INPUT
+		in : real;
+	END_VAR;
+	VAR_OUTPUT
+		out : real;
+	END_VAR;
+	DIAGRAM body
+		copy(in := in, out => out);
+	END_DIAGRAM;
+END_FUNCTION_BLOCK;
+`);
+  assert.strictEqual(statefulness.isStatefulType('pass_fb', { resolveType: pass }), false);
+  const opaque = {
+    type: 'FunctionBlockDecl',
+    name: 'opaque_fb',
+    blocks: [
+      {
+        kind: 'VAR_INPUT',
+        vars: [{ name: 'in', typeRef: 'real' }],
+      },
+      {
+        kind: 'VAR_OUTPUT',
+        vars: [{ name: 'out', typeRef: 'real' }],
+      },
+    ],
+  };
+  const resolveType = (name) =>
+    String(name).toLowerCase() === 'opaque_fb' ? opaque : null;
+  assert.strictEqual(statefulness.isStatefulType('opaque_fb', { resolveType }), false);
+  assert.strictEqual(statefulness.isOpaqueType('opaque_fb', { resolveType }), true);
+});
+
+test('a feedback loop is legal only through an inspectable stateful block', () => {
+  const source = fs.readFileSync(path.join(__dirname, '..', 'examples', 'feedback-state.fbd'), 'utf8');
+  const delay = functionBlockScope(
+    fs.readFileSync(path.join(__dirname, '..', 'examples', 'helpers', 'delay-real.fbd'), 'utf8'),
+  );
+  const lowered = compiler.lowerProgram(IL.parse(source), { resolveType: delay });
+  assert.ok(lowered.includes('increment |> sum1.in1'), lowered);
+  assert.ok(lowered.includes('delay1.out |> sum1.in2'), lowered);
+  assert.ok(lowered.includes('sum1.out |> limit1.in'));
+  assert.ok(lowered.includes('limit1.out |> delay1.in'));
+  assert.ok(
+    lowered.indexOf('increment |> sum1.in1') < lowered.indexOf('delay1.out |> sum1.in2') &&
+      lowered.indexOf('delay1.out |> sum1.in2') < lowered.indexOf('sum1.out |> limit1.in') &&
+      lowered.indexOf('limit1.out |> delay1.in') > lowered.indexOf('total <| limit1.out'),
+    'the stateful block wire is read from the previous scan and its update runs last',
+  );
+});
+
+test('a feedback loop without an inspectable stateful block is rejected', () => {
+  const source = `VAR_INPUT
+	x : real;
+END_VAR;
+VAR_OUTPUT
+	y : real;
+END_VAR;
+VAR
+	a1 : add_real;
+	b1 : add_real;
+END_VAR;
+DIAGRAM loop
+	a1(in1 := b1.out, in2 := x, out => y);
+	b1(in1 := a1.out, in2 := 1.0);
+END_DIAGRAM;
+`;
+  assert.throws(
+    () => compiler.lowerProgram(IL.parse(source)),
+    (e) =>
+      e instanceof compiler.LowerError &&
+      /feedback loop through 'a1' without an inspectable stateful block/.test(e.message),
+  );
+});
+
+test('interface-only and stateless inspectable blocks cannot break a feedback loop', () => {
+  const loop = `VAR_INPUT
+	x : real;
+END_VAR;
+VAR_OUTPUT
+	y : real;
+END_VAR;
+VAR
+	a1 : add_real;
+	x1 : custom_fb;
+END_VAR;
+DIAGRAM loop
+	a1(in1 := x1.out, in2 := x, out => y);
+	x1(in := a1.out);
+END_DIAGRAM;
+`;
+  const opaque = {
+    type: 'FunctionBlockDecl',
+    name: 'custom_fb',
+    blocks: [
+      { kind: 'VAR_INPUT', vars: [{ name: 'in', typeRef: 'real' }] },
+      { kind: 'VAR_OUTPUT', vars: [{ name: 'out', typeRef: 'real' }] },
+    ],
+  };
+  const opaqueResolve = (name) =>
+    String(name).toLowerCase() === 'custom_fb' ? opaque : null;
+  assert.throws(
+    () => compiler.lowerProgram(IL.parse(loop), { resolveType: opaqueResolve }),
+    (e) => e instanceof compiler.LowerError && /without an inspectable stateful block/.test(e.message),
+  );
+  const stateless = functionBlockScope(`FUNCTION_BLOCK custom_fb
+	VAR_INPUT
+		in : real;
+	END_VAR;
+	VAR_OUTPUT
+		out : real;
+	END_VAR;
+	DIAGRAM body
+		copy(in := in, out => out);
+	END_DIAGRAM;
+END_FUNCTION_BLOCK;
+`);
+  assert.throws(
+    () => compiler.lowerProgram(IL.parse(loop), { resolveType: stateless }),
+    (e) => e instanceof compiler.LowerError && /without an inspectable stateful block/.test(e.message),
   );
 });
 
