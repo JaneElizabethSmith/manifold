@@ -213,7 +213,7 @@ source lines, but leaves focus in the graphical editor and does not place a care
 
 ## Adding a toolbar command
 
-1. Put any tree manipulation in `ast-edit.js` (and a test in `tests/test_editor_modules.js`).
+1. Put any tree manipulation in `ast-edit.js` (and a test in `tests/editor/test_editor_modules.js`).
 2. In the matching `commands/*.js`, add the button handler: `ed.parseOrNote()` -> change the AST -> `ed.commit(ast)` (keeps the selection) or `ed.rewrite(fn)` (clears it).
 3. If the button depends on the selection, enable it in `toolbar-state.js`.
 
@@ -302,7 +302,7 @@ Definitions are project objects, not inline pieces of another POU:
 - Wrapped source files may not contain inline `TYPE` or `FUNCTION_BLOCK` definitions. The parser stays
   lenient (and existing low-level parser tests can still parse declarations), while
   `programFile.validateSource` marks inline declarations in the editor status line and the compiler
-  rejects them. `tests/test_program_file.js` checks every bundled example against this rule.
+  rejects them. `tests/project/test_program_file.js` checks every bundled example against this rule.
 - No POU is assumed to be a `PROGRAM`: wrappers choose `PROGRAM`, `FUNCTION_BLOCK` or `FUNCTION`.
   Only `PROGRAM` files are runnable program instances in a project/ST index; the other kinds are
   reusable units.
@@ -365,9 +365,9 @@ feedback-edge choice; a cycle whose broken edge would come from a stateless or o
 rejected with a `LowerError`. FBD lowering also recognizes the typed built-in families (`add_T`,
 `and`, `not`, `sel_T`, `limit_T`, comparisons, conversions) by pin shape.
 
-The example files in `examples/` are stored in the wrapped form, and tests read them through
-`tests/example_files.js`, which unwraps them. Supporting declarations shared by examples live in
-`examples/helpers/`: `delay-real.fbd` (a `FUNCTION_BLOCK`), `pid-user.decl`,
+The example files in `examples/` are stored in the wrapped form, and tests read them
+through `tests/helpers/example_files.js`, which unwraps them. Supporting declarations shared by
+examples live in `examples/helpers/`: `delay-real.fbd` (a `FUNCTION_BLOCK`), `pid-user.decl`,
 `pid-controller-user.decl` and `user-types.decl`. Keeping them in that folder keeps the top-level
 examples list focused on the standalone example programs. The helper declarations use unique names
 (for example `machine_state_t` and `plant_sensor_t` in `user-types.decl`) so each declaration file
@@ -391,7 +391,7 @@ in the header; `.ld`, `.fbd`, `.sfc`, `.st` and `.hd` fix it. ST files can conta
 
 ## Tests and formatting
 
-`npm test` runs all tests. `npm run format` runs Prettier (`npm install` first).
+`npm test` runs all tests through `tests/run.js`. `npm run format` runs Prettier (`npm install` first).
 
 ## Editing parallel ladder paths
 

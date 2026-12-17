@@ -1,7 +1,7 @@
 # Lowering golden pairs
 
 Each file here is the agreed lowered form of an example in `examples/`.
-`tests/test_lowering.js` compares the compiler output with the golden file
+`tests/compiler/test_lowering.js` compares the compiler output with the golden file
 byte for byte, so formatting is part of the contract.
 
 This file is the canonical home for the lowering workflow and the naming
@@ -24,7 +24,7 @@ For each one:
 
 1. Write the lowered form by hand and agree on it before touching the compiler.
 2. Save it here as `<example-name>.lowered`.
-3. Add the comparison to `tests/test_lowering.js`.
+3. Add the comparison to `tests/compiler/test_lowering.js`.
 4. Extend `js/compiler/lower.js` only as far as that pair requires, keeping the
    rule general for the supported subset.
 
@@ -133,7 +133,7 @@ unambiguous. The printer must still respect both:
 - comparisons are non-associative: `(a < b) = c`;
 - the grammar allows one unary operator per primary, so `!(!a)` is required.
 
-`tests/test_lowering.js` has one case for each of these.
+`tests/compiler/test_lowering.js` has one case for each of these.
 
 ## Supported subset of the current slice
 

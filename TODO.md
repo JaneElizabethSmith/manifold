@@ -82,7 +82,7 @@ Implemented in `js/validation/writers.js`:
 - `collectWriters()` adapts currently represented LD rung coils, scopes, implicit rung-driven pins and explicit block-pin arguments, FBD output wiring (`pin => variable`) and function-block input pins, and SFC actions and the scopes inside them to normalized writer records.
 - `analyzeWriters()` groups writes by exact, case-sensitive target, counts records sharing one `operationId` as one logical operation, and reports `MULTIPLE_WRITERS` warnings.
 - The SET/RST exception requires an explicit pair in `mutuallyExclusivePairs`; the checker never guesses based only on different step/rung names.
-- `tests/test_writer_validation.js` covers accepted and rejected pairs, missing proof, a third writer, same-owner and same-kind pairs, cross-language pairs, chain grouping, case-sensitive targets, and the AST adapters.
+- `tests/compiler/test_writer_validation.js` covers accepted and rejected pairs, missing proof, a third writer, same-owner and same-kind pairs, cross-language pairs, chain grouping, case-sensitive targets, and the AST adapters.
 
 Remaining integration work: item 2's full project-wide semantic validator is not implemented yet. It must call this shared checker for all program files and produce the mutual-exclusion proof using SFC/LD control-flow analysis. Raw ST loop bodies are source text in the current AST and need a separate ST write-analysis strategy if they are to participate in cross-language writer detection.
 
