@@ -321,14 +321,16 @@ rules in the active source file.
 
 Functions are resolved and called directly by name (no call-instance declaration). Their single
 result is exposed as the fixed `out` pin; diagram calls write `out => target` and ST/SFC text call
-`function(...)` as an expression. The lowerer accepts `{ resolveType }`, lowers calls as expressions
-such as `target <| scale_value(x := a, gain := 2.0)`, and lowers each `FUNCTION` source file to its
-own standalone unit with the same `inputs`/`states`/`outputs`/`operations` shape (program units do
-not embed function definitions; `lowerFunction` is also exported and `lowerProgram` dispatches a
-FUNCTION wrapper to it). Function-local `VAR`s stay in the function unit's `states` section and are
-call-scoped scratch variables discarded when the call returns; function callers get no generated
-state from the function. Function bodies are checked to contain no stateful blocks, function-block
-instances or recursive calls; the runtime/project loader resolves calls by function name.
+`function(...)` as an expression. The lowerer accepts `{ resolveType }`, lowers FBD/LD function calls
+as pin wiring with a generated dotted call namespace (`a |> scale_value._call_1.x`,
+`scale_value._call_1.gain <| 2.0`, `scaled <| scale_value._call_1.out`), and lowers each `FUNCTION`
+source file to its own standalone unit with the same `inputs`/`states`/`outputs`/`operations` shape
+(program units do not embed function definitions; `lowerFunction` is also exported and
+`lowerProgram` dispatches a FUNCTION wrapper to it). `_call_N` is numbered per lowered unit, and the
+runtime/project loader resolves the first name to the function unit. Function-local `VAR`s stay in
+the function unit's `states` section and are call-scoped scratch variables discarded when the call
+returns; function callers get no generated state from the function. Function bodies are checked to
+contain no stateful blocks, function-block instances or recursive calls.
 
 The example files in `examples/` are stored in the wrapped form, and tests read them through
 `tests/example_files.js`, which unwraps them. Supporting declarations shared by examples live in

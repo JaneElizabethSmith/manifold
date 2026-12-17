@@ -62,9 +62,7 @@ add_expr     = mul_expr , { ( "+" | "-" ) , mul_expr } ;
 mul_expr     = pow_expr , { ( "*" | "/" | "mod" ) , pow_expr } ;
 pow_expr     = unary , [ "**" , pow_expr ] ;                          (* right-associative; x ** 0.5 is the square root *)
 unary        = [ "!" | "-" ] , primary ;
-primary      = literal | edge | qualified_name | call_expr | "(" , cond_list , ")" ;
-call_expr    = identifier , "(" , [ named_arg , { "," , named_arg } ] , ")" ;
-named_arg    = identifier , ":=" , expr ;
+primary      = literal | edge | qualified_name | "(" , cond_list , ")" ;
 edge         = ( qualified_name | "(" , cond_list , ")" ) ,
                ( "^" | "~" ) , qualified_name ;                        (* x^prev rising, x~prev falling; x may be an expression *)
 
@@ -120,10 +118,13 @@ pin_ref      = qualified_name , "." , identifier ;                    (* instanc
    Functions: every FUNCTION source file lowers to its own standalone unit
    using this same four-section shape (there is no functions field inside a
    program unit). Its outputs list declares the single result variable named
-   after the function with its return type. A call is an expression
-   `name(input := expr, ...)`; an FBD/LD `function(..., out => target)` call
-   lowers to `target <| function(...)`. The runtime/project loader resolves
-   calls by function name from the separately lowered function units. Inside
+   after the function with its return type. An FBD/LD call such as
+   `function(input := value, out => target)` lowers as pin wiring with a
+   generated call namespace: `value |> function._call_N.input`,
+   `function._call_N.literal_input <| literal`, and
+   `target <| function._call_N.out`, where `_call_N` is numbered per lowered
+   unit in call emission order. The first name resolves the function unit in
+   the runtime/project loader; `.out` is its single result pin. Inside
    a function unit, states are call-local scratch variables: the runtime
    provides them while the call executes and discards them on return, so they
    are never retained between scans. Functions may read/write globals, but

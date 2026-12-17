@@ -531,7 +531,7 @@ function functionScope(fnText) {
   return (name) => (name === decl.name ? decl : null);
 }
 
-test('a function call is lowered as a call expression in the program unit', () => {
+test('a function call is lowered as pin wiring with a generated call namespace', () => {
   const fn = `FUNCTION scale_value : real
 	VAR_INPUT
 		x : real;
@@ -557,7 +557,7 @@ END_DIAGRAM;
   const lowered = compiler.lowerProgram(IL.parse(caller), { resolveType: functionScope(fn) });
   assert.strictEqual(
     lowered,
-    '{\ninputs: [a:real],\noutputs: [scaled:real],\noperations: [\nscaled <| scale_value(x := a, gain := 2.0)\n]\n}\n',
+    '{\ninputs: [a:real],\noutputs: [scaled:real],\noperations: [\na |> scale_value._call_1.x\nscale_value._call_1.gain <| 2.0\nscaled <| scale_value._call_1.out\n]\n}\n',
   );
   assert.ok(!lowered.includes('functions:'), 'the program unit does not embed function definitions');
   const unit = compiler.lowerFunction(IL.parse(fn));
@@ -614,7 +614,8 @@ DIAGRAM d
 END_DIAGRAM;
 `;
   const lowered = compiler.lowerProgram(IL.parse(caller), { resolveType: functionScope(fn) });
-  assert.ok(lowered.includes('y <| add_then_double(x := a)'), lowered);
+  assert.ok(lowered.includes('a |> add_then_double._call_1.x'), lowered);
+  assert.ok(lowered.includes('y <| add_then_double._call_1.out'), lowered);
   assert.ok(!/^states:/m.test(lowered), 'the caller does not get the function local state');
   const unit = compiler.lowerFunction(IL.parse(fn));
   assert.strictEqual(
@@ -649,8 +650,10 @@ DIAGRAM d
 END_DIAGRAM;
 `;
   const lowered = compiler.lowerProgram(IL.parse(caller), { resolveType: functionScope(fn) });
-  assert.ok(lowered.includes('y <| twice(x := a)'), lowered);
-  assert.ok(lowered.includes('z <| twice(x := b)'), lowered);
+  assert.ok(lowered.includes('a |> twice._call_1.x'), lowered);
+  assert.ok(lowered.includes('y <| twice._call_1.out'), lowered);
+  assert.ok(lowered.includes('b |> twice._call_2.x'), lowered);
+  assert.ok(lowered.includes('z <| twice._call_2.out'), lowered);
   assert.ok(!lowered.includes('functions:'), 'the program unit embeds no definitions');
   const unit = compiler.lowerFunction(IL.parse(fn));
   assert.strictEqual((unit.match(/^outputs: \[twice:real\],$/m) || []).length, 1, 'one standalone unit per function file');

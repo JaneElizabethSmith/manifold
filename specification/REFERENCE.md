@@ -99,11 +99,13 @@ END_FUNCTION;
   Multiple calls to the same function in one diagram are allowed; the editor and layout use internal
   call keys, not source-level instance declarations.
 - Each `FUNCTION` source file lowers to its own standalone unit using the same `inputs`, `states`,
-  `outputs`, `operations` shape; a program unit does not embed function definitions. Calls lower as
-  expressions such as `scaled <| scale_value(x := a, gain := 2.0)` and are resolved by name by the
-  runtime/project loader. Inside a function unit, local `VAR`s appear in its `states` as call-local
-  scratch variables; the runtime creates them for the call and discards them on return, so they are
-  never retained between scans.
+  `outputs`, `operations` shape; a program unit does not embed function definitions. FBD/LD calls
+  lower as pin wiring with a generated dotted call namespace such as
+  `a |> scale_value._call_1.x`, `scale_value._call_1.gain <| 2.0`, and
+  `scaled <| scale_value._call_1.out`; `_call_N` is numbered per lowered unit and the runtime/project
+  loader resolves `scale_value` by function name. Inside a function unit, local `VAR`s appear in its
+  `states` as call-local scratch variables; the runtime creates them for the call and discards them
+  on return, so they are never retained between scans.
 
 ## Comments
 

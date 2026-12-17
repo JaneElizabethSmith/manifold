@@ -596,7 +596,12 @@
     }
   }
 
-  function functionCallExpression(call, def, ctx) {
+  function nextFunctionCallKey(ctx) {
+    ctx.functionCallCount = (ctx.functionCallCount || 0) + 1;
+    return '_call_' + ctx.functionCallCount;
+  }
+
+  function lowerFunctionCallOps(call, def, ctx) {
     const line = call.line;
     validateFunctionBody(def, ctx.options, new Set());
     const inputs = functionInputDecls(def);
@@ -612,16 +617,6 @@
       if (!args.has(input.name))
         throw new LowerError(`function '${def.name}' is missing input '${input.name}'`, line);
     });
-    if (typeof ctx.addFunction === 'function') ctx.addFunction(def.name);
-    const argsText = inputs
-      .map((input) => input.name + ' := ' + print(valueExpr(args.get(input.name), line), null, 'right'))
-      .join(', ');
-    return def.name + '(' + argsText + ')';
-  }
-
-  function lowerFunctionCallOps(call, def, ctx) {
-    const line = call.line;
-    const expr = functionCallExpression(call, def, ctx);
     const outputs = call.outputs || [];
     if (outputs.length > 1)
       throw new LowerError(`function '${def.name}' has only one result pin 'out'`, line);
@@ -631,14 +626,13 @@
       throw new LowerError(`function call '${def.name}' needs out => target`, line);
     const target = String(outputs[0].target).trim();
     checkSourceName(target, line);
-    return { ops: [target + ' <| ' + expr], value: sourceRef(target, line) };
-  }
-
-  function validateCalledFunction(name, ctx) {
-    const def = resolveFunctionDefinition(name, ctx.options);
-    if (!def) throw new LowerError(`function '${name}' is not declared`);
-    validateFunctionBody(def, ctx.options, new Set());
-    return def;
+    const base = def.name + '.' + nextFunctionCallKey(ctx);
+    const ops = [];
+    inputs.forEach((input) => {
+      ops.push(pinDrive(valueExpr(args.get(input.name), line), base, input.name));
+    });
+    ops.push(target + ' <| ' + base + '.out');
+    return { ops, value: sourceRef(target, line) };
   }
 
   function lowerFunction(ast, options) {
@@ -724,10 +718,8 @@
     const ctx = {
       options: options || {},
       usedNames: new Set([...declared.keys(), ...containers.keys()]),
+      functionCallCount: 0,
       addStateEntry,
-      addFunction(name) {
-        return validateCalledFunction(name, this);
-      },
     };
     for (const item of ast.items || []) {
       if (!item || item.type === 'VarBlock') continue;
@@ -961,10 +953,8 @@
       {
         options: {},
         usedNames: new Set(),
+        functionCallCount: 0,
         addStateEntry: addState || function () {},
-        addFunction(name) {
-          return validateCalledFunction(name, this);
-        },
       };
     const result = lowerChain(rung.body || [], null, allocator, blocks, context);
     return result.ops;
@@ -1064,14 +1054,12 @@
     const ctx = {
       options: options || {},
       usedNames: new Set([...declared.keys(), ...containers.keys()]),
+      functionCallCount: 0,
       addStateEntry(entry) {
         const name = String(entry).split(':')[0];
         if (stateNames.has(name)) return;
         stateNames.add(name);
         states.push(entry);
-      },
-      addFunction(name) {
-        return validateCalledFunction(name, this);
       },
     };
     for (const item of ast.items) {
