@@ -68,6 +68,14 @@
     return direction === 'input' ? pin.side === 'out' || pin.side === 'io' : pin.side === 'in' || pin.side === 'io';
   };
 
+  const BASIC_CONNECT_MODES = [
+    'var-to-algorithm',
+    'algorithm-to-var',
+    'var-to-port',
+    'port-to-var',
+  ];
+  const isBasicConnectMode = (mode) => BASIC_CONNECT_MODES.includes(mode);
+
   function basicAlgorithmPinEligible(pin, mode) {
     if (mode === 'var-to-algorithm') return isBasicVarPin(pin) || isBasicAlgorithmPort(pin, 'input');
     if (mode === 'algorithm-to-var') return isBasicAlgorithmPort(pin, 'output') || isBasicVarPin(pin);
@@ -101,6 +109,31 @@
     if (sourceType && targetType && sourceType !== targetType)
       return { error: `Type mismatch: ${source.type} cannot connect to ${target.type}` };
     return { from: source.ref, to: target.ref };
+  }
+
+  function basicAlgorithmAnyConnection(a, b) {
+    for (const mode of BASIC_CONNECT_MODES) {
+      const plan = basicAlgorithmConnection(a, b, mode);
+      if (!plan.error) return plan;
+    }
+    return { error: 'Pins are not compatible' };
+  }
+
+  /**
+   * Visual eligibility for a BASIC connect mode after one pin is pending:
+   * only pins that form a valid (matching-role, matching-type) pair stay compatible.
+   * The generic Connect mode uses any of the four directed BASIC rules, so algorithm
+   * pins and port pins never connect directly to each other.
+   */
+  function basicAlgorithmPinHighlight(pin, mode, first) {
+    if (!first) return null;
+    if (mode === 'any') {
+      if (!BASIC_CONNECT_MODES.some((candidateMode) => basicAlgorithmPinEligible(pin, candidateMode)))
+        return 'dim';
+      return basicAlgorithmAnyConnection(first, pin).error ? 'dim' : 'compat';
+    }
+    if (!isBasicConnectMode(mode) || !basicAlgorithmPinEligible(pin, mode)) return 'dim';
+    return basicAlgorithmConnection(first, pin, mode).error ? 'dim' : 'compat';
   }
 
   function install(ed) {
@@ -587,6 +620,7 @@
       }
       fillTypeList(block);
       if (!on && connectOn) setConnect(false);
+      refreshBasicConnectPins();
       // a selected declaration can be renamed, a selected declaration or wire deleted
       const found = on && ed.sel.line ? hdEdit.findAt(block, ed.sel.line) : null;
       // the BASIC, COMPOSITE or SERVICE keyword (its label in the diagram) renames the block itself
@@ -764,12 +798,36 @@
 
     // ------------------------------------------------------------ connect mode
 
+    const pinInfoOf = (row) => ({
+      ref: row.getAttribute('data-pin'),
+      side: row.getAttribute('data-pin-side'),
+      kind: row.getAttribute('data-pin-kind'),
+      context: row.getAttribute('data-pin-context'),
+      owner: row.getAttribute('data-pin-owner'),
+      type: row.getAttribute('data-pin-type'),
+      el: row,
+    });
+
+    /** Highlights compatible BASIC algorithm/port pins once one pin is pending. */
+    function refreshBasicConnectPins() {
+      const rows = Array.from(view.querySelectorAll('.hd-algorithm-pin'));
+      const active = connectOn && isHd() && (connectMode === 'any' || isBasicConnectMode(connectMode));
+      rows.forEach((row) => {
+        row.classList.remove('hd-pin-compat', 'hd-pin-dim');
+        if (!active || !pending || row.classList.contains('hd-pin-pending')) return;
+        const state = basicAlgorithmPinHighlight(pinInfoOf(row), connectMode, pending);
+        row.classList.toggle('hd-pin-compat', state === 'compat');
+        row.classList.toggle('hd-pin-dim', state === 'dim');
+      });
+    }
+
     function setConnect(on, mode) {
       const wasOn = connectOn;
       connectOn = on;
       connectMode = on ? (mode || 'any') : 'any';
       pending = null;
       view.querySelectorAll('.hd-pin-pending').forEach((el) => el.classList.remove('hd-pin-pending'));
+      refreshBasicConnectPins();
       const body = ed.els.view.ownerDocument.body;
       body.classList.toggle('hd-connecting', on);
       body.classList.toggle('hd-connecting-var-to-algorithm', on && connectMode === 'var-to-algorithm');
@@ -951,15 +1009,7 @@
       if (!row) return;
       ev.stopPropagation();
       ev.preventDefault();
-      const info = {
-        ref: row.getAttribute('data-pin'),
-        side: row.getAttribute('data-pin-side'),
-        kind: row.getAttribute('data-pin-kind'),
-        context: row.getAttribute('data-pin-context'),
-        owner: row.getAttribute('data-pin-owner'),
-        type: row.getAttribute('data-pin-type'),
-        el: row,
-      };
+      const info = pinInfoOf(row);
       if (!pending) {
         if (connectMode !== 'any' && !basicAlgorithmPinEligible(info, connectMode)) {
           const prompts = {
@@ -972,6 +1022,7 @@
         }
         pending = info;
         row.classList.add('hd-pin-pending');
+        refreshBasicConnectPins();
         return ed.info('Selected ' + info.ref + '; now click its matching pin (Esc cancels)');
       }
       const first = pending;
@@ -995,6 +1046,7 @@
         if (again) again.classList.add('hd-pin-pending');
         ed.info('Stitching ' + first.ref + ': click more data pins of the same side, Esc to stop');
       }
+      refreshBasicConnectPins();
     }
 
     // ------------------------------------------------------------ delete and rename
@@ -1129,5 +1181,5 @@
     };
   }
 
-  return { install, clampPosition, clampOutline, basicAlgorithmPinEligible, basicAlgorithmConnection, GRID, EDGE };
+  return { install, clampPosition, clampOutline, basicAlgorithmPinEligible, basicAlgorithmConnection, basicAlgorithmPinHighlight, GRID, EDGE };
 });

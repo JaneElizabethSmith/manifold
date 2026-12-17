@@ -1638,6 +1638,26 @@ body.hd-connecting-port-to-var #view .hd-algorithm-pin[data-pin-owner="local"]:h
   fill: var(--accent);
   stroke: var(--accent);
 }
+#view .hd-algorithm-pin.hd-pin-compat .hd-pin {
+  fill: color-mix(in srgb, #22c55e 20%, var(--bg));
+  stroke: #22c55e;
+  stroke-width: 2.8;
+  filter: drop-shadow(0 0 3px #22c55e);
+}
+#view .hd-algorithm-pin.hd-pin-compat:hover .hd-pin {
+  fill: #22c55e;
+  stroke: #22c55e;
+}
+#view .hd-algorithm-pin.hd-pin-dim {
+  opacity: 0.35;
+}
+body.hd-connecting #view .hd-algorithm-pin.hd-pin-dim {
+  cursor: not-allowed;
+}
+body.hd-connecting #view .hd-algorithm-pin.hd-pin-dim:hover .hd-pin {
+  fill: var(--bg);
+  stroke: var(--line);
+}
 #view .hd-pin-pending .hd-pin,
 #view .hd-pin-pending .hd-border-pin {
   fill: var(--accent);

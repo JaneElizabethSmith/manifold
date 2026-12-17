@@ -2,6 +2,8 @@
 const assert = require('assert');
 const hd = require('../js/editor/commands/hd.js');
 const hdLayout = require('../js/render/hd-layout.js');
+const fs = require('fs');
+const path = require('path');
 
 let passed = 0;
 function test(name, fn) {
@@ -125,6 +127,59 @@ test('VAR/PORTS connection plans reject unrelated pins and mismatched member typ
   assert.ok(hd.basicAlgorithmConnection(structMemberPin, { ...basicOutputPort, type: 'uint' }, 'var-to-port').error.match(/Type mismatch/));
   assert.ok(hd.basicAlgorithmConnection(algorithmOutput, basicOutputPort, 'var-to-port').error);
   assert.ok(hd.basicAlgorithmConnection(basicInputPort, algorithmInput, 'port-to-var').error);
+});
+
+test('pin highlighting appears only after one endpoint and is type-aware', () => {
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(variablePin, 'var-to-algorithm', null), null);
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(algorithmInput, 'var-to-algorithm', null), null);
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(algorithmOutput, 'var-to-algorithm', null), null);
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(algorithmInput, 'var-to-algorithm', variablePin), 'compat');
+  assert.strictEqual(
+    hd.basicAlgorithmPinHighlight({ ...algorithmInput, type: 'bool' }, 'var-to-algorithm', variablePin),
+    'dim',
+  );
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(algorithmOutput, 'var-to-algorithm', variablePin), 'dim');
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(variablePin, 'algorithm-to-var', algorithmOutput), 'dim');
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(boolVariablePin, 'algorithm-to-var', algorithmOutput), 'compat');
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(structMemberPin, 'var-to-port', basicOutputPort), 'compat');
+  assert.strictEqual(
+    hd.basicAlgorithmPinHighlight({ ...structMemberPin, type: 'uint' }, 'var-to-port', basicOutputPort),
+    'dim',
+  );
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(basicInputPort, 'port-to-var', structMemberPin), 'compat');
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(algorithmOutput, 'var-to-port', null), null);
+});
+
+test('generic Connect mode highlights BASIC pins by role and data type after one endpoint', () => {
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(variablePin, 'any', null), null);
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(algorithmInput, 'any', null), null);
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(algorithmOutput, 'any', null), null);
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(basicOutputPort, 'any', null), null);
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(algorithmInput, 'any', variablePin), 'compat');
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(algorithmOutput, 'any', boolVariablePin), 'compat');
+  assert.strictEqual(
+    hd.basicAlgorithmPinHighlight({ ...algorithmInput, type: 'bool' }, 'any', variablePin),
+    'dim',
+  );
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(variablePin, 'any', algorithmOutput), 'dim');
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(variablePin, 'any', variablePin), 'dim');
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(basicInputPort, 'any', structMemberPin), 'compat');
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(basicOutputPort, 'any', algorithmInput), 'dim');
+  assert.strictEqual(hd.basicAlgorithmPinHighlight(algorithmOutput, 'any', basicInputPort), 'dim');
+});
+
+test('the connect UI applies compatible and dimmed pin classes', () => {
+  const root = path.join(__dirname, '..');
+  const hdSource = fs.readFileSync(path.join(root, 'js', 'editor', 'commands', 'hd.js'), 'utf8');
+  const css = fs.readFileSync(path.join(root, 'styles', 'main.css'), 'utf8');
+  assert.match(hdSource, /function refreshBasicConnectPins\(/);
+  assert.match(hdSource, /basicAlgorithmPinHighlight\(pinInfoOf\(row\), connectMode, pending\)/);
+  assert.match(hdSource, /connectMode === 'any' \|\| isBasicConnectMode\(connectMode\)/);
+  assert.match(hdSource, /if \(!active \|\| !pending \|\| row\.classList\.contains\('hd-pin-pending'\)\) return;/);
+  assert.match(hdSource, /row\.classList\.toggle\('hd-pin-compat'/);
+  assert.match(hdSource, /row\.classList\.toggle\('hd-pin-dim'/);
+  assert.match(css, /\.hd-algorithm-pin\.hd-pin-compat/);
+  assert.match(css, /\.hd-algorithm-pin\.hd-pin-dim/);
 });
 
 console.log(passed + ' hd command tests passed');
